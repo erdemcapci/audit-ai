@@ -7,12 +7,13 @@ import { RunView } from "./RunView";
 type View = { kind: "list" } | { kind: "new" } | { kind: "run"; runId: string; section: RunSection };
 
 /**
- * Data quality tests for one audit. Runs belong to the audit project. The hosted showcase is
- * read-only for visitors; an admin there can only create runs from the bundled sample files.
+ * Data quality tests for one audit. Runs belong to the audit project. In the hosted showcase,
+ * runs follow the audit's lock (visitors can work on unlocked audits) and only the bundled
+ * sample files can be used as sources.
  */
-export function DataQualityScreen({ projectId, runtime }: { projectId: string; runtime: RuntimeSettings | null }) {
+export function DataQualityScreen({ projectId, runtime, locked }: { projectId: string; runtime: RuntimeSettings | null; locked: boolean }) {
   const hosted = runtime?.deploymentMode === "hosted";
-  const canWrite = !hosted || Boolean(runtime?.isAdmin);
+  const canWrite = !hosted || Boolean(runtime?.isAdmin) || !locked;
   const [view, setView] = useState<View>({ kind: "list" });
   const [cache, setCache] = useState<RunCache | null>(null);
 
@@ -25,7 +26,7 @@ export function DataQualityScreen({ projectId, runtime }: { projectId: string; r
           <h2>Data Quality Tests</h2>
         </div>
       </div>
-      {view.kind === "list" ? <RunList projectId={projectId} canWrite={canWrite} onNew={() => setView({ kind: "new" })} onOpen={(runId, section) => setView({ kind: "run", runId, section })} /> : null}
+      {view.kind === "list" ? <RunList projectId={projectId} canWrite={canWrite} samplesOnly={hosted} onNew={() => setView({ kind: "new" })} onOpen={(runId, section) => setView({ kind: "run", runId, section })} /> : null}
       {view.kind === "new" && canWrite ? (
         <NewRun projectId={projectId} allowUpload={!hosted} aiAvailable={Boolean(runtime?.agentExecutionEnabled)} onCancel={showList}
           onSaved={(saved) => { setCache(saved); setView({ kind: "run", runId: saved.record.id, section: "map" }); }} />

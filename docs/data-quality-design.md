@@ -743,19 +743,17 @@ service is extended rather than bypassed.
 - AI is used only when the auditor asks for it on the plan screen. Sample rows are
   sent as they are; there is no masking (D15). With Ollama nothing leaves the
   machine.
-- **Hosted showcase is read-only for data quality.** No file upload exists in
-  hosted mode, for anyone. Visitors can only open runs that already exist: run
-  map, results, source file and report. They cannot create, re-run, interpret or
-  delete runs, and cannot change thresholds. This keeps bots from generating runs,
-  uploads or AI calls in bulk.
-- Showcase runs are created by an admin from the sample files bundled with the
-  application (`frontend/public/sample-data/`), never from the file picker.
-- The backend enforces this, not only the UI: in hosted mode every data quality
-  write (storing a file, creating or deleting a run or file) rejects anyone but an
-  authenticated admin (`ensure_data_quality_write_allowed`). Phase 1
-  implementation: the admin's stored file goes through the same file endpoint;
-  the UI offers admins only the bundled samples, the backend does not check that
-  the file is one of them.
+- **Hosted showcase: sample files only, runs follow the audit's lock.** There is
+  no file picker in hosted mode. Visitors can create, interpret and delete runs on
+  unlocked audits, like any other change to a shared demo audit; on a locked audit
+  only an admin can (`ensure_data_quality_write_allowed` uses the audit's write
+  rule). The showcase runs in demo mode, so the AI steps make no external calls.
+- The only source files a visitor can store are the samples bundled with the
+  application (`frontend/public/sample-data/`). The backend checks this, not only
+  the UI: a visitor's upload is refused unless the SHA-256 of its content is one of
+  the sample hashes (`features/data_quality/samples.py`, kept in step by a test),
+  and the upload size is capped just above the largest sample. An admin can store
+  any file.
 - Source files are stored in local mode (uploads) and hosted mode (bundled
   samples only).
 - Thresholds are defaults, editable per run (section 12.1).
@@ -953,7 +951,7 @@ Each phase ships something usable on its own.
 | D9 | Every completed run is kept as a card with its results and a compressed copy of the source file. | The auditor comes back later and sees everything, including what the data looked like, without re-uploading or re-running AI. Compression and storing each file once keep the project small; "Delete source file" covers confidential data. |
 | D10 | Runs are scoped to the audit project and can be deleted completely. | Each audit is its own workspace; an unwanted run should not clutter it. |
 | D11 | English only, including AI output. | Consistent with the application; no language setting to maintain. |
-| D12 | The hosted showcase is read-only: no uploads, visitors only view runs an admin created from bundled sample files. | Prevents bots from flooding the server with uploads, runs and AI calls; enforced in the backend. |
+| D12 | The hosted showcase accepts only the bundled sample files as sources; runs follow the audit's lock. | Visitors can try the feature without bringing their own data; the server stores at most the known samples and makes no external AI calls; enforced in the backend. |
 | D13 | Thresholds have defaults and are editable per run. | Auditors need the defaults; experienced users and unusual datasets need control. |
 | D14 | The result report is exported as Markdown and opened from the run card. | Simple first step; reporting-phase integration later. |
 | D15 | Sample rows go to the AI as they are, without masking. | The AI environment is treated as confidential; real values help the AI understand columns ("Closed" vs "Open"); less complexity. A masking option can be added if an external provider must not see values. |

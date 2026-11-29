@@ -72,7 +72,7 @@ function App() {
       return <StartScreen onStart={startAudit} onOpenExisting={() => navigate("/open")} onHome={() => navigate("/")} />;
     }
     if (route === "/open") {
-      return <OpenAuditScreen onOpenExisting={openProject} onStartNew={() => navigate("/new")} onHome={() => navigate("/")} />;
+      return <OpenAuditScreen onOpenExisting={openProject} onStartNew={() => navigate("/new")} onHome={() => navigate("/")} hosted={runtime?.deploymentMode === "hosted"} />;
     }
     return <HomeScreen onStartNew={() => navigate("/new")} />;
   }

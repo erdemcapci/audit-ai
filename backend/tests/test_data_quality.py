@@ -16,11 +16,13 @@ from app.config import settings
 from app.features.data_quality.models import DataQualityRunCreate, SavedRule, SourceFile
 from app.features.data_quality.store import data_quality_store
 from app.models import AuditCreate
-from app.runtime import ADMIN_COOKIE, create_admin_token, ensure_data_quality_write_allowed
+from app.features.data_quality.samples import SAMPLE_FILE_HASHES, SAMPLE_MAX_BYTES
+from app.runtime import ADMIN_COOKIE, create_admin_token, ensure_data_quality_write_allowed, source_upload_restricted
 from app.store.file_store import FileStore
 from app.store.project_store import project_store
 
 
+SAMPLE_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public" / "sample-data"
 CSV = b"id,amount\n1,10.50\n2,20.00\n"
 
 
@@ -157,26 +159,57 @@ class DataQualityStoreTests(unittest.TestCase):
 
 class DataQualityPolicyTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.original = {"deployment_mode": settings.deployment_mode, "admin_secret": settings.admin_secret}
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original = {"deployment_mode": settings.deployment_mode, "admin_secret": settings.admin_secret, "projects_dir": settings.projects_dir}
+        self.original_file_store = project_store.file_store
         settings.admin_secret = "secret"
+        settings.projects_dir = Path(self.temp_dir.name)
+        project_store.file_store = FileStore(settings.projects_dir)
+        self.project = project_store.create_project(AuditCreate(title="Procurement", description="Test"))
+        self.locked = project_store.create_project(AuditCreate(title="Demo", description="Locked demo"))
+        self.locked.locked = True
+        project_store.save_project(self.locked)
 
     def tearDown(self) -> None:
+        project_store.file_store = self.original_file_store
         for key, value in self.original.items():
             setattr(settings, key, value)
+        self.temp_dir.cleanup()
 
     def test_local_mode_allows_writes(self) -> None:
         settings.deployment_mode = "local"
-        ensure_data_quality_write_allowed(anonymous_request())
+        ensure_data_quality_write_allowed(anonymous_request(), self.locked.id)
+        self.assertFalse(source_upload_restricted(anonymous_request()))
 
-    def test_hosted_showcase_is_read_only_for_visitors(self) -> None:
+    def test_hosted_visitors_can_run_tests_on_unlocked_audits(self) -> None:
+        settings.deployment_mode = "hosted"
+        ensure_data_quality_write_allowed(anonymous_request(), self.project.id)
+
+    def test_hosted_locked_audit_is_read_only_for_visitors(self) -> None:
         settings.deployment_mode = "hosted"
         with self.assertRaises(HTTPException) as raised:
-            ensure_data_quality_write_allowed(anonymous_request())
-        self.assertEqual(raised.exception.status_code, 403)
+            ensure_data_quality_write_allowed(anonymous_request(), self.locked.id)
+        self.assertEqual(raised.exception.status_code, 423)
+        ensure_data_quality_write_allowed(admin_request(), self.locked.id)
 
-    def test_hosted_admin_can_create_showcase_runs(self) -> None:
+    @unittest.skipUnless(SAMPLE_DIR.exists(), "needs the frontend sample files")
+    def test_hosted_visitors_can_only_store_the_sample_files(self) -> None:
         settings.deployment_mode = "hosted"
-        ensure_data_quality_write_allowed(admin_request())
+        self.assertTrue(source_upload_restricted(anonymous_request()))
+        self.assertFalse(source_upload_restricted(admin_request()))
+        with self.assertRaises(PermissionError):
+            data_quality_store.store_file(self.project.id, gzip.compress(CSV), allowed_hashes=SAMPLE_FILE_HASHES)
+        self.assertEqual(list((settings.projects_dir).rglob("*.gz")), [])
+        sample = SAMPLE_DIR / "sample_invoices.csv"
+        stored = data_quality_store.store_file(self.project.id, gzip.compress(sample.read_bytes()), allowed_hashes=SAMPLE_FILE_HASHES, max_bytes=SAMPLE_MAX_BYTES)
+        self.assertIn(stored.content_hash, SAMPLE_FILE_HASHES)
+
+    @unittest.skipUnless(SAMPLE_DIR.exists(), "needs the frontend sample files")
+    def test_sample_hashes_match_the_bundled_files(self) -> None:
+        files = sorted(SAMPLE_DIR.glob("*.csv"))
+        self.assertTrue(files)
+        self.assertEqual({hashlib.sha256(f.read_bytes()).hexdigest() for f in files}, set(SAMPLE_FILE_HASHES))
+        self.assertTrue(all(f.stat().st_size <= SAMPLE_MAX_BYTES for f in files))
 
 
 if __name__ == "__main__":

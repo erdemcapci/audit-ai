@@ -12,7 +12,7 @@ export type RunSection = "map" | "file" | "report";
 const n = (value: number) => value.toLocaleString("en-US");
 
 /** Completed runs of this audit, newest first. Each card stays until the auditor deletes it. */
-export function RunList({ projectId, canWrite, onNew, onOpen }: { projectId: string; canWrite: boolean; onNew: () => void; onOpen: (runId: string, section: RunSection) => void }) {
+export function RunList({ projectId, canWrite, samplesOnly, onNew, onOpen }: { projectId: string; canWrite: boolean; samplesOnly: boolean; onNew: () => void; onOpen: (runId: string, section: RunSection) => void }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [error, setError] = useState("");
 
@@ -39,13 +39,13 @@ export function RunList({ projectId, canWrite, onNew, onOpen }: { projectId: str
         </div>
         {canWrite ? <button className="dq-btn dq-btn-primary" onClick={onNew}>New run</button> : null}
       </div>
-      {!canWrite ? <div className="dq-banner">This hosted showcase is read-only. You can open the runs below, but not create or delete runs.</div> : null}
+      {!canWrite ? <div className="dq-banner">This demo audit is locked. You can open the runs below, but only an admin can create or delete runs.</div> : null}
       {error ? <div className="error-banner">{error}</div> : null}
       {runs === null && !error ? <p className="muted">Loading runs…</p> : null}
       {runs && !runs.length ? (
         <div className="dq-empty">
           <strong>No runs yet</strong>
-          <span>{canWrite ? "Start a new run with your own CSV file or a sample file." : "No runs have been published for this audit."}</span>
+          <span>{canWrite ? (samplesOnly ? "Start a new run with one of the sample files." : "Start a new run with your own CSV file or a sample file.") : "No runs have been published for this audit."}</span>
           {canWrite ? <div><button className="dq-btn dq-btn-primary" onClick={onNew}>New run</button></div> : null}
         </div>
       ) : null}

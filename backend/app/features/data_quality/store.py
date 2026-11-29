@@ -59,20 +59,23 @@ class DataQualityStore:
         self._run_path(project_id, run_id).unlink()
         self._remove_file_if_unused(project_id, run.source.content_hash)
 
-    def store_file(self, project_id: str, compressed: bytes) -> StoredSourceFile:
-        """Stores a gzip-compressed source file under the SHA-256 of its uncompressed content."""
+    def store_file(self, project_id: str, compressed: bytes, *, allowed_hashes: frozenset[str] | None = None, max_bytes: int = MAX_SOURCE_BYTES) -> StoredSourceFile:
+        """Stores a gzip-compressed source file under the SHA-256 of its uncompressed content.
+        With allowed_hashes, any other content is refused (PermissionError) and nothing is written."""
         digest = hashlib.sha256()
         size = 0
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as handle:
                 while chunk := handle.read(CHUNK):
                     size += len(chunk)
-                    if size > MAX_SOURCE_BYTES:
+                    if size > max_bytes:
                         raise ValueError("The source file is too large to store.")
                     digest.update(chunk)
         except (OSError, EOFError, zlib.error) as exc:
             raise ValueError("The source file must be gzip-compressed.") from exc
         content_hash = digest.hexdigest()
+        if allowed_hashes is not None and content_hash not in allowed_hashes:
+            raise PermissionError("Only the bundled sample files can be used in this hosted showcase.")
         path = self._file_path(project_id, content_hash)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
