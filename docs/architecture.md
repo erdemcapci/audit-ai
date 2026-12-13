@@ -13,6 +13,7 @@ guide describes existing code, not a roadmap of future product modules.
 | `features/findings/` | Finding generation/refinement, persistence/link updates, prompt, demo and canvas definition. |
 | `features/reporting/` | Report generation, Markdown export, report output normalization, prompt, demo and canvas definition. |
 | `features/data_quality/` | Persistence of data quality runs, their gzip source files and saved rules per project, the AI test plan review and the AI interpretation of results (prompts, demo answers, normalisation, number check, logging). The test engine runs in the browser; the backend stores its output as-is. |
+| `features/data_analytics/` | Coverage Assessment (3A): the table library (its own uploads plus stored Data Quality source files, read through `tables.py` only), column profiles, the AI or demo assessment, change proposals, item revisions and approval, coverage counts computed by code, and the hand-off of approved analytics. One JSON file per project with a version check on every write. |
 | `services/fieldwork_service.py` | Existing planning-to-fieldwork transition and layout coordination. |
 | `services/agent_service.py` | Canvas agent lifecycle, context preparation, output application and graph mutations; explicit integration of current agent definitions. |
 | `services/audit_map_service.py`, `audit_graph_service.py` | Audit-specific canvas layout and cross-phase graph projection/traversal. |
@@ -39,6 +40,11 @@ cards through workspace selection, viewport focus and the existing detail panel.
 `features/data-quality/` owns the data quality tests: the deterministic test engine
 (`engine/`: profile, templates, runner, report), the run map and the run, plan and
 result screens. See the [data quality design](data-quality-design.md).
+`features/data-analytics/` owns the Data Analytics screen. Coverage Assessment shows
+the assessment as a five-column React Flow graph (data, tests, available analytics,
+additional procedures, information and actions) with a details drawer, the change
+proposals, the request list and the hand-off. It imports no other feature. See the
+[data analytics design](data-analytics-design.md).
 
 `components/` contains generic controls. `api/client.ts` owns HTTP transport,
 base URL, credentials and error handling. The remaining phase screens/APIs and

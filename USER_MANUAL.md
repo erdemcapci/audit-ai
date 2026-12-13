@@ -434,6 +434,21 @@ You can update:
 - Expected evidence
 - Evidence placeholders
 
+### 10. Data Analytics: Coverage Assessment
+
+Open **Data Analytics** in the sidebar. Coverage Assessment shows what your data lets you test, what must still be done another way, and what you need to ask for. Analysis Execution and Sampling are not built yet.
+
+1. Choose the tables. Files tested in Data Quality are listed already; **+ Add CSV file** adds more. Running data quality tests first is optional.
+2. Choose all tests of the audit plan, or one test, and add business context if useful (for example approval limits).
+3. Click **Assess coverage**. The AI sees column names, types and up to three common values per column, never the rows. In demo mode fixed rules are used instead.
+4. Read the graph from left to right: data, audit tests, available analytics, additional procedures, information and actions. Green means possible with this data, amber partly, red blocked, blue manual, grey uncertain. Possible is not done.
+5. Click a test to see its requirements and coverage ("X of Y requirements supported by data"). Use **Show only this test** or the filter to keep the graph small.
+6. Edit, add or remove items, or use **Ask AI** on a test. AI suggestions arrive as proposed changes you accept or reject.
+7. Approve tests one by one or with **Approve all**. Counts stay provisional until approved.
+8. In **Information & actions**, tick requests and click **Draft request** to get one editable text to copy or download. Nothing is sent. Mark requests resolved or not needed.
+9. When new data arrives, use **Change data and reassess**. The AI proposes changes; approved work stays until you accept them. **Start fresh** keeps the old assessment in the archive.
+10. Tick approved, feasible analytics under **Ready for analysis** and click **Proceed to Analysis**. They are saved as definitions for the next step.
+
 ### 11. Findings
 
 Findings can be drafted from fieldwork observations.

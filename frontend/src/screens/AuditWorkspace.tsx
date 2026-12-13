@@ -36,6 +36,7 @@ import type {
 import { PlanningReadinessScreen } from "../features/planning-readiness/PlanningReadinessScreen";
 import { PlanningScreen } from "../features/planning/PlanningScreen";
 import { DataQualityScreen } from "../features/data-quality/DataQualityScreen";
+import { DataAnalyticsScreen } from "../features/data-analytics/DataAnalyticsScreen";
 import { WorkspaceSidebar } from "../components/WorkspaceSidebar";
 import { PLANNING_SCREENS, type WorkspaceScreen } from "../navigation";
 import { SettingsScreen } from "./SettingsScreen";
@@ -44,7 +45,7 @@ import { AgentRunLogsScreen } from "./AgentRunLogsScreen";
 type PhaseFilter = "all" | "planning" | "fieldwork" | "reporting" | "execution";
 
 const SHOW_AUDIT_PLAN_PAGE = false;
-const VISIBLE_WORKSPACE_TABS: WorkspaceScreen[] = SHOW_AUDIT_PLAN_PAGE ? ["Map", "Readiness", "Audit Plan", "Data Quality", "Settings", "Agent Logs"] : ["Map", "Readiness", "Data Quality", "Settings", "Agent Logs"];
+const VISIBLE_WORKSPACE_TABS: WorkspaceScreen[] = SHOW_AUDIT_PLAN_PAGE ? ["Map", "Readiness", "Audit Plan", "Data Quality", "Data Analytics", "Settings", "Agent Logs"] : ["Map", "Readiness", "Data Quality", "Data Analytics", "Settings", "Agent Logs"];
 const PRIMARY_WORKSPACE_TABS: WorkspaceScreen[] = SHOW_AUDIT_PLAN_PAGE ? ["Map", "Readiness", "Audit Plan"] : ["Map", "Readiness"];
 const PLANNING_AGENT_TYPES = new Set(["workstream_generator", "objective_generator", "risk_generator", "test_generator"]);
 const PLANNING_NODE_TYPES = new Set(["phaseNode", "auditNode", "workstreamNode", "objectiveNode", "riskNode", "testNode", "agentNode"]);
@@ -676,6 +677,7 @@ export function AuditWorkspace({
         />
       ) : null}
       {activeScreen === "Data Quality" ? <DataQualityScreen key={projectId} projectId={projectId} runtime={runtime} locked={Boolean(project?.locked)} /> : null}
+      {activeScreen === "Data Analytics" ? <DataAnalyticsScreen key={projectId} projectId={projectId} runtime={runtime} locked={Boolean(project?.locked)} /> : null}
       {activeScreen === "Settings" && project ? (
         <SettingsScreen
           projectId={projectId}

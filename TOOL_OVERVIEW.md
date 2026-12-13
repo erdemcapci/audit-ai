@@ -61,6 +61,7 @@ AI can support these steps:
 - Generate risks linked to confirmed objectives
 - Generate audit tests linked to risks
 - Review planning readiness and planning quality before fieldwork
+- Assess which audit tests the available data can support, what needs another procedure and which data or answers to request (Data Analytics, Coverage Assessment)
 - Draft findings from rough observations or fieldwork items
 - Generate executive summaries and draft report sections
 
