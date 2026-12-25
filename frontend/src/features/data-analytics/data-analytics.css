@@ -1,5 +1,7 @@
 /* Data Analytics. Every class starts with da-. */
 .da-screen { display: grid; gap: 16px; }
+.da-screen > .screen-header { margin: 0; }
+.da-screen > .screen-header h2 { margin: 0; }
 .da-screen h4, .da-screen h5 { margin: 0; }
 .da-hint { font-size: 0.85rem; }
 .da-warn { margin: 0; color: #b91c1c; font-size: 0.85rem; }

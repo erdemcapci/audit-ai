@@ -19,10 +19,7 @@ export function DataAnalyticsScreen({ projectId, runtime, locked }: { projectId:
   return (
     <section className="screen-panel da-screen">
       <div className="screen-header">
-        <div>
-          <h2>Data Analytics</h2>
-          <p className="muted">What you can test with your data, and what you still need.</p>
-        </div>
+        <h2>Data Analytics</h2>
       </div>
       <div className="da-tabs" role="tablist">
         {TABS.map((t) => (
