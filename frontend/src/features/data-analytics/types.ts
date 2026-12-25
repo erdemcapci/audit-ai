@@ -1,16 +1,18 @@
 /* Contracts of Data Analytics 3A (Coverage Assessment), as the backend sends them. */
 
-export type Kind = "scope" | "requirement" | "analytic" | "procedure" | "action";
+export type Kind = "scope" | "requirement" | "analytic" | "action";
 export type Feasibility = "feasible" | "partial" | "blocked" | "uncertain" | "";
 export type RequestStatus = "pending" | "resolved" | "not_needed" | "";
-export type ActionType = "add_columns" | "extend_period" | "new_table" | "clarify_rule" | "question" | "document" | "interview" | "inspection" | "";
+export type ActionType = "add_columns" | "extend_period" | "new_table" | "clarify_rule" | "question" | "";
 export type TestState = "not_assessed" | "not_analytics" | "no_data" | "partly" | "covered";
-export type Support = "data" | "partial" | "manual" | "gap";
+export type Support = "data" | "partial" | "gap";
 
 export type ColumnInfo = { name: string; type: string; blank_percent: number; distinct: number; examples: string[] };
 export type TableVersion = { id: string; name: string; rows: number; columns: ColumnInfo[]; profiled_rows: number; added_at: string };
 export type LibraryTable = { id: string; name: string; rows: number; column_count: number; stored: boolean; added_at: string };
 export type ColumnRef = { table: string; column: string };
+
+export type TableLink = { left: ColumnRef; right: ColumnRef; kind: "key" | "same_columns"; match_percent: number; ignore_zeros: boolean; source: "found" | "auditor" };
 
 export type ItemContent = {
   test_ids: string[];
@@ -24,16 +26,13 @@ export type ItemContent = {
   missing: string[];
   evidence: string;
   priority: "high" | "medium" | "low" | "";
-  procedure_type: "manual" | "follow_up" | "";
-  after_id: string;
   action_type: ActionType;
   for_ids: string[];
   fields: string;
   period: string;
-  conditional: boolean;
 };
 
-export type ItemRevision = { revision: number; op: "ADD" | "UPDATE" | "RETIRE"; source: "ai" | "auditor"; reason: string; at: string; content: ItemContent };
+export type ItemRevision = { revision: number; op: "ADD" | "UPDATE" | "RETIRE"; source: "ai" | "auditor"; reason: string; at: string; model?: string; content: ItemContent };
 
 export type Item = ItemContent & {
   id: string;
@@ -55,7 +54,6 @@ export type TestCoverage = {
   requirements: { requirement_id: string; support: Support }[];
   supported: number;
   partial: number;
-  manual: number;
   gaps: number;
   total: number;
   approved: boolean;
@@ -75,6 +73,7 @@ export type Assessment = {
   test_ids: string[];
   context: string;
   items: Item[];
+  undo: Item[];
   pending: Change[];
   pending_source: string;
   pending_summary: string;
@@ -82,19 +81,26 @@ export type Assessment = {
   model: string;
   demo: boolean;
   summary: string;
+  extras: ItemContent[];
+  unused: Record<string, string>;
   events: { at: string; op: string; summary: string }[];
   tables: TableVersion[];
   missing_table_ids: string[];
   tests: PlanTestView[];
   coverage: TestCoverage[];
   totals: Totals;
-  stale: boolean;
+  stale_ids: string[];
+  new_data_ids: string[];
+  previous_id: string;
   affected_ids: string[];
+  table_links: TableLink[];
+  item_links: Record<string, TableLink[]>;
+  unlinked_ids: string[];
+  columns_left_out: Record<string, number>;
   handed_off: Record<string, number>;
-  archived: number;
 };
 
 export const EMPTY_CONTENT: ItemContent = {
   test_ids: [], title: "", text: "", rationale: "", relevance: "", status: "", requirement_ids: [], columns: [], missing: [], evidence: "",
-  priority: "", procedure_type: "", after_id: "", action_type: "", for_ids: [], fields: "", period: "", conditional: false
+  priority: "", action_type: "", for_ids: [], fields: "", period: ""
 };

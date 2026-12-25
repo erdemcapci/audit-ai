@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react";
-import { Badge } from "../../components/Badge";
+import { useEffect, useRef, useState } from "react";
 import { dataAnalyticsApi } from "./api";
 import { Changes } from "./Changes";
-import { CoverageGraph, Legend } from "./CoverageGraph";
+import { CoverageGraph } from "./CoverageGraph";
 import { Details, type Act } from "./Details";
-import { STATE, type Filter } from "./model";
+import { Extras } from "./Extras";
+import { STATE, headline, isOpenRequest, parseSelection, readyAnalytics, removedText, type Filter } from "./model";
 import { ReadyForAnalysis } from "./ReadyForAnalysis";
 import { Requests } from "./Requests";
 import { Setup } from "./Setup";
-import { TablePicker } from "./TablePicker";
-import type { Assessment } from "./types";
+import { TableLinks } from "./TableLinks";
+import type { Assessment, TestState } from "./types";
 
-/** Keeps a small piece of view state (filter, focus, selection) for the session, per project. */
+type View = "map" | "ready";
+const STATES: TestState[] = ["covered", "partly", "no_data", "not_assessed"];
+
+/** Keeps a small piece of view state for the session, per project. */
 function useSessionState<T>(key: string, initial: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
     const saved = sessionStorage.getItem(key);
@@ -24,11 +27,14 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   const [assessment, setAssessment] = useState<Assessment | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [mode, setMode] = useState<"view" | "fresh" | "data">("view");
-  const [dataSelection, setDataSelection] = useState<string[]>([]);
-  const [filter, setFilter] = useSessionState<Filter>(`da:${projectId}:filter`, "relevant");
-  const [focus, setFocus] = useSessionState<string | null>(`da:${projectId}:focus`, null);
-  const [selected, setSelected] = useSessionState<string | null>(`da:${projectId}:selected`, null);
+  const [mode, setMode] = useState<"view" | "run">("view");
+  const [view, setView] = useSessionState<View>(`da:${projectId}:view`, "map");
+  const [filter, setFilter] = useSessionState<Filter>(`da:${projectId}:show`, "all");
+  const [selected, setSelected] = useSessionState<string | null>(`da:${projectId}:open`, null);
+  const [search, setSearch] = useState("");
+  const [removed, setRemoved] = useState("");
+  const main = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   const load = () => dataAnalyticsApi.get(projectId).then(setAssessment).catch((err) => setError(err instanceof Error ? err.message : "Unable to load the assessment."));
   useEffect(() => { void load(); }, [projectId]);
@@ -36,6 +42,7 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   async function run(label: string, call: () => Promise<Assessment>): Promise<boolean> {
     setBusy(label);
     setError("");
+    setRemoved("");
     try {
       setAssessment(await call());
       return true;
@@ -48,14 +55,14 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   }
 
   if (assessment === undefined) return error ? <div className="error-banner">{error}</div> : <p className="muted">Loading…</p>;
-  if (assessment === null || mode === "fresh") {
+  if (assessment === null || mode === "run") {
     if (!canWrite) return <div className="da-empty"><strong>No coverage assessment yet.</strong></div>;
     return (
       <>
         {error ? <div className="error-banner">{error}</div> : null}
-        <Setup projectId={projectId} initialTables={assessment?.table_ids ?? []} fresh={Boolean(assessment)} busy={Boolean(busy)} aiMessage={aiMessage}
+        <Setup projectId={projectId} current={assessment} busy={Boolean(busy)} aiMessage={aiMessage}
           onCancel={assessment ? () => setMode("view") : undefined}
-          onAssess={(body) => void run("Assessing coverage…", () => dataAnalyticsApi.assess(projectId, body)).then((ok) => { if (ok) { setMode("view"); setFocus(null); setSelected(null); } })} />
+          onAssess={(body) => void run("Assessing coverage…", () => dataAnalyticsApi.assess(projectId, body)).then((ok) => { if (ok) { setMode("view"); setView("map"); setFilter("all"); setSelected(null); } })} />
       </>
     );
   }
@@ -63,95 +70,119 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   const a = assessment;
   const v = a.version;
   const pending = a.pending.length > 0;
-  const toApprove = a.coverage.filter((c) => !c.approved && c.state !== "not_assessed").map((c) => c.test_id);
+  const count = (state: TestState) => a.coverage.filter((c) => c.state === state).length;
+  const outside = a.tests.filter((t) => a.coverage.some((c) => c.test_id === t.id && c.state === "not_analytics"));
+  const show: Filter = STATES.some((s) => s === filter && count(s)) ? filter : "all"; // the last test of a group may have moved on
+  const toApprove = a.coverage.filter((c) => !c.approved && c.state !== "not_assessed" && c.state !== "not_analytics").map((c) => c.test_id);
+  const requests = a.items.filter(isOpenRequest).length;
+  const ready = readyAnalytics(a).filter((i) => a.handed_off[i.id] !== i.revision).length;
+  const unused = a.tables.filter((t) => t.id in a.unused);
+  const wide = a.demo ? [] : a.tables.filter((t) => a.columns_left_out[t.id]);
+  const warnings = [
+    a.stale_ids.length ? "The audit plan changed after this assessment." : "",
+    a.unlinked_ids.length || a.affected_ids.length ? "Some checks no longer fit the selected data. They are marked with ⚠." : "",
+    a.missing_table_ids.length ? "A selected file is no longer stored." : ""
+  ].filter(Boolean);
   const act: Act = {
-    approve: (testIds) => void run("Approving…", () => dataAnalyticsApi.approve(projectId, v, testIds)),
+    approve: (testIds, approved = true) => void run(approved ? "Approving…" : "Saving…", () => dataAnalyticsApi.approve(projectId, v, testIds, approved)),
     save: (kind, content, itemId) => run("Saving…", () => itemId ? dataAnalyticsApi.updateItem(projectId, v, itemId, content) : dataAnalyticsApi.addItem(projectId, v, kind, content)),
-    remove: (itemId) => void run("Removing…", () => dataAnalyticsApi.removeItem(projectId, v, itemId)).then((ok) => ok && setSelected(null)),
+    remove: (itemId) => {
+      let text = "";
+      void run("Removing…", async () => { const next = await dataAnalyticsApi.removeItem(projectId, v, itemId); text = removedText(next); return next; })
+        .then((ok) => { if (ok) { setSelected(null); setRemoved(text); } });
+    },
     setStatus: (itemId, status) => void run("Saving…", () => dataAnalyticsApi.setStatus(projectId, v, itemId, status)),
     ask: (testId, request) => run("Asking the AI…", () => dataAnalyticsApi.ask(projectId, v, testId, request))
   };
-  const t = a.totals;
+  const runAgain = () => { setError(""); setMode("run"); };
+  const goBack = () => void run("Going back…", () => dataAnalyticsApi.goBack(projectId, v)).then((ok) => { if (ok) { setFilter("all"); setSelected(null); } });
+  const showRequests = () => { setView("map"); window.setTimeout(() => list.current?.scrollIntoView({ block: "start" })); };
+  const open = parseSelection(selected);
 
   return (
     <div className="da-view">
-      <div className="da-strip">
-        <div className="da-counters">
-          <div><strong>{t.analytics_relevant}</strong><span>of {t.tests} tests can use data</span></div>
-          <div><strong>{t.supported}<small> / {t.requirements}</small></strong><span>requirements supported by data{t.partial ? ` (${t.partial} more partly)` : ""}</span></div>
-          <div><strong>{t.feasible_analytics}</strong><span>available analytics</span></div>
-          <div><strong>{t.additional}</strong><span>additional procedures</span></div>
-          <div><strong>{t.open_actions}</strong><span>open requests</span></div>
-          <div><strong>{t.approved_tests}<small> / {t.tests - t.not_assessed}</small></strong><span>tests approved</span></div>
+      <div className="da-top">
+        <div>
+          <p className="da-headline">{headline(a)} {requests ? <button className="da-link" onClick={showRequests}>{requests} request{requests === 1 ? "" : "s"} would help close the gaps ↓</button> : null}</p>
+          <p className="muted da-hint">{a.demo ? "Demo mode: simple rules instead of AI. " : ""}Based on {a.tables.filter((t) => !(t.id in a.unused)).map((t) => t.name).join(", ") || "no table"}. This shows what is possible, not work already done.</p>
+          {unused.length ? (
+            <details className="muted da-hint">
+              <summary>{unused.length} table{unused.length === 1 ? " is" : "s are"} not used by any check. Why?</summary>
+              {unused.map((t) => <p key={t.id}><strong>{t.name}</strong>: {a.unused[t.id] || "no check needs its columns."}</p>)}
+            </details>
+          ) : null}
         </div>
-        {a.summary ? <p className="da-summary">{a.summary}</p> : null}
-        <p className="muted da-hint">Coverage shows what the data could support. It is not audit work done or assurance given. Counts are calculated by code from the requirements{t.approved_tests < t.tests - t.not_assessed ? "; until approved they are provisional" : ""}.</p>
+        {canWrite ? (
+          <div className="da-actions">
+            {a.previous_id ? <button className="da-link" disabled={Boolean(busy)} title="The two results change places, so you can switch back." onClick={goBack}>Go back to previous</button> : null}
+            <button className="da-btn" disabled={Boolean(busy) || pending} onClick={runAgain}>Run again</button>
+            {toApprove.length ? (
+              <button className="da-btn da-btn-primary" disabled={Boolean(busy) || pending}
+                onClick={() => { if (window.confirm(`Approve ${toApprove.length} test${toApprove.length === 1 ? "" : "s"} with the checks and requests as they are now?`)) act.approve(toApprove); }}>
+                Approve all ({toApprove.length})
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      {a.demo ? <div className="da-banner">Demo mode: fixed rules instead of an AI model. Column meanings are guessed from names and tests are matched by keywords.</div> : null}
-      {a.stale ? <div className="da-banner da-banner-warn">The audit plan changed after this assessment. Check the affected tests, or reassess.</div> : null}
-      {a.missing_table_ids.length ? <div className="da-banner da-banner-warn">{a.missing_table_ids.length} selected file{a.missing_table_ids.length === 1 ? " is" : "s are"} no longer stored. Their column lists are kept.</div> : null}
-      {a.affected_ids.length ? <div className="da-banner da-banner-warn">{a.affected_ids.length} analytic{a.affected_ids.length === 1 ? " uses" : "s use"} a table that is no longer selected. They are marked in the graph.</div> : null}
+      {warnings.length && !pending ? <div className="da-banner da-banner-warn">{warnings.join(" ")} {canWrite ? <button className="da-link" onClick={runAgain}>Run again</button> : null}</div> : null}
       {error ? <div className="error-banner">{error}{error.includes("changed") ? <> <button className="da-link" onClick={() => { setError(""); void load(); }}>Reload</button></> : null}</div> : null}
       {busy ? <div className="da-busy">{busy}</div> : null}
-
-      <div className="da-databar">
-        <span><strong>Data:</strong> {a.tables.map((tb) => tb.name).join(", ")}</span>
-        {canWrite && mode !== "data" ? (
-          <>
-            <button className="da-btn" disabled={Boolean(busy) || pending} onClick={() => { setDataSelection(a.table_ids); setMode("data"); }}>Change data and reassess</button>
-            <button className="da-btn" disabled={Boolean(busy)} onClick={() => setMode("fresh")}>Start fresh</button>
-          </>
-        ) : null}
-        <span className="muted">{a.archived ? `${a.archived} earlier assessment${a.archived === 1 ? "" : "s"} kept · ` : ""}Updated {new Date(a.updated_at).toLocaleString("en-GB")}</span>
-      </div>
-      {mode === "data" ? (
-        <div className="da-reassess">
-          <TablePicker projectId={projectId} selected={dataSelection} onChange={setDataSelection} canWrite={canWrite} />
-          <div className="da-actions">
-            <button className="da-btn da-btn-primary" disabled={!dataSelection.length || Boolean(busy) || Boolean(aiMessage)}
-              onClick={() => void run("Reassessing…", () => dataAnalyticsApi.reassess(projectId, v, dataSelection)).then((ok) => ok && setMode("view"))}>Reassess with this data</button>
-            <button className="da-btn" onClick={() => setMode("view")}>Cancel</button>
-            <span className="muted da-hint">The AI proposes changes only; approved work stays until you accept a change.</span>
-          </div>
-        </div>
-      ) : null}
 
       {pending ? <Changes key={a.pending.map((c) => c.id).join()} assessment={a} busy={Boolean(busy)} canWrite={canWrite}
         onDecide={(accept, reject) => void run("Applying…", () => dataAnalyticsApi.decide(projectId, v, accept, reject))} /> : null}
 
       <div className="da-toolbar">
-        <div className="da-segmented" role="group" aria-label="Which tests">
-          <button className={filter === "relevant" && !focus ? "active" : ""} onClick={() => { setFilter("relevant"); setFocus(null); }}>Analytics-relevant tests</button>
-          <button className={filter === "all" && !focus ? "active" : ""} onClick={() => { setFilter("all"); setFocus(null); }}>All tests</button>
+        <div className="da-segmented" role="group" aria-label="View">
+          <button className={view !== "ready" ? "active" : ""} onClick={() => setView("map")}>Map</button>
+          <button className={view === "ready" ? "active" : ""} onClick={() => { setView("ready"); setSelected(null); }}>Ready to run ({ready})</button>
         </div>
-        <select value={focus ?? ""} onChange={(e) => { setFocus(e.target.value || null); setSelected(e.target.value || null); }} aria-label="Show one test">
-          <option value="">Show one test…</option>
-          {a.tests.map((test) => {
-            const state = a.coverage.find((c) => c.test_id === test.id)?.state ?? "not_assessed";
-            return <option key={test.id} value={test.id}>{test.title} · {STATE[state].label}</option>;
-          })}
-        </select>
-        {focus ? <Badge tone="blue">One test</Badge> : null}
-        {canWrite && toApprove.length ? (
-          <button className="da-btn" disabled={Boolean(busy) || pending}
-            onClick={() => { if (window.confirm(`Approve ${toApprove.length} test${toApprove.length === 1 ? "" : "s"} with all their requirements, analytics, procedures and requests as they are now?`)) act.approve(toApprove); }}>
-            Approve all ({toApprove.length})
-          </button>
+        {view !== "ready" ? (
+          <>
+            <div className="da-filters" role="group" aria-label="Show tests">
+              <button className={show === "all" ? "active" : ""} onClick={() => setFilter("all")}>All {a.coverage.length - outside.length}</button>
+              {STATES.filter(count).map((s) => (
+                <button key={s} className={show === s ? "active" : ""} onClick={() => setFilter(s)}><i className={`da-dot da-tone-${STATE[s].tone}`} />{STATE[s].label} {count(s)}</button>
+              ))}
+            </div>
+            <input className="da-search" type="search" placeholder="Find a test" aria-label="Find a test" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </>
         ) : null}
       </div>
 
-      <div className="da-main">
-        <CoverageGraph assessment={a} filter={filter} focus={focus} selected={selected} onSelect={setSelected} />
-        <Details assessment={a} selected={selected} focus={focus} canWrite={canWrite} aiMessage={aiMessage} busy={Boolean(busy)} act={act}
-          onSelect={setSelected} onFocus={setFocus} />
+      <div className="da-main" ref={main}>
+        {view !== "ready" ? <CoverageGraph assessment={a} filter={show} search={search} selected={selected} onSelect={setSelected} /> : null}
+        {view === "ready" ? <ReadyForAnalysis key={v} assessment={a} canWrite={canWrite} busy={Boolean(busy)} onSelect={(id) => setSelected(`/${id}`)}
+          onSend={(ids) => void run("Saving…", () => dataAnalyticsApi.handoff(projectId, v, ids))} /> : null}
+        {selected ? <Details key={selected} assessment={a} selection={open} canWrite={canWrite} aiMessage={aiMessage} busy={Boolean(busy)} act={act} onSelect={setSelected} /> : null}
+        {removed && canWrite ? (
+          <div className="da-undo" role="status">{removed} <button onClick={() => void run("Undoing…", () => dataAnalyticsApi.undoRemoval(projectId, v))}>Undo</button></div>
+        ) : null}
       </div>
-      <Legend />
 
-      <Requests assessment={a} canWrite={canWrite} busy={Boolean(busy)} onSelect={setSelected}
-        onStatus={(itemId, status) => act.setStatus(itemId, status)} />
-      <ReadyForAnalysis assessment={a} canWrite={canWrite} busy={Boolean(busy)}
-        onSend={(ids) => void run("Saving…", () => dataAnalyticsApi.handoff(projectId, v, ids))} />
+      {view !== "ready" ? (
+        <div ref={list}>
+          <Requests key={a.id} assessment={a} canWrite={canWrite} busy={Boolean(busy)} onStatus={act.setStatus}
+            onSelect={(id) => { setSelected(`/${id}`); main.current?.scrollIntoView({ block: "start" }); }} />
+        </div>
+      ) : null}
+
+      {view !== "ready" ? <Extras assessment={a} canWrite={canWrite && !pending} busy={Boolean(busy)} onAdd={(content) => void act.save("analytic", content)} /> : null}
+
+      {view !== "ready" && outside.length ? (
+        <details className="da-advanced">
+          <summary>{outside.length} audit test{outside.length === 1 ? " is" : "s are"} not shown: data analytics cannot answer {outside.length === 1 ? "it" : "them"}</summary>
+          {outside.map((t) => <button key={t.id} className="da-link da-block" onClick={() => { setSelected(t.id); main.current?.scrollIntoView({ block: "start" }); }}>{t.title}</button>)}
+        </details>
+      ) : null}
+
+      <details className="da-advanced">
+        <summary>Advanced</summary>
+        <TableLinks assessment={a} canWrite={canWrite} busy={Boolean(busy)} onSave={(links) => run("Checking the links…", () => dataAnalyticsApi.setLinks(projectId, v, links))} />
+        {wide.length ? <p className="da-hint">Very wide tables: the AI did not see the last {wide.map((t) => `${a.columns_left_out[t.id]} columns of ${t.name}`).join(", ")}. Put important columns first or remove unused ones.</p> : null}
+        <p className="muted da-hint">Last updated {new Date(a.updated_at).toLocaleString("en-GB")}</p>
+      </details>
     </div>
   );
 }

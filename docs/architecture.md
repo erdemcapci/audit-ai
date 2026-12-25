@@ -8,12 +8,12 @@ guide describes existing code, not a roadmap of future product modules.
 | Location | Responsibility |
 | --- | --- |
 | `backend/app/main.py`, `api/` | Application/router composition, existing HTTP contracts and request authorization. |
-| `features/planning/` | Phase planning generation and approval/reopening, its three phase agents, prompts, demos, canvas definitions and planning output templates. |
+| `features/planning/` | Planning approval/reopening, the test rules, sample plan, canvas agent definitions and planning output templates. |
 | `features/planning_readiness/` | Readiness schemas, deterministic scoring, fingerprint/staleness logic, saved review/error handling and exact AI review prompt rendering. |
 | `features/findings/` | Finding generation/refinement, persistence/link updates, prompt, demo and canvas definition. |
 | `features/reporting/` | Report generation, Markdown export, report output normalization, prompt, demo and canvas definition. |
 | `features/data_quality/` | Persistence of data quality runs, their gzip source files and saved rules per project, the AI test plan review and the AI interpretation of results (prompts, demo answers, normalisation, number check, logging). The test engine runs in the browser; the backend stores its output as-is. |
-| `features/data_analytics/` | Coverage Assessment (3A): the table library (its own uploads plus stored Data Quality source files, read through `tables.py` only), column profiles, the AI or demo assessment, change proposals, item revisions and approval, coverage counts computed by code, and the hand-off of approved analytics. One JSON file per project with a version check on every write. |
+| `features/data_analytics/` | Coverage Assessment (3A): the table library (its own uploads plus stored Data Quality source files, read through `tables.py` only), column profiles, links between tables found from their values, the AI or demo assessment, change proposals, item revisions and approval, coverage counts computed by code, and the hand-off of approved analytics. One JSON file per project with a version check on every write. |
 | `services/fieldwork_service.py` | Existing planning-to-fieldwork transition and layout coordination. |
 | `services/agent_service.py` | Canvas agent lifecycle, context preparation, output application and graph mutations; explicit integration of current agent definitions. |
 | `services/audit_map_service.py`, `audit_graph_service.py` | Audit-specific canvas layout and cross-phase graph projection/traversal. |
@@ -24,10 +24,13 @@ guide describes existing code, not a roadmap of future product modules.
 | `store/project_store.py`, `models.py` | Audit-wide persistence coordination and shared audit contracts. |
 | `services/agent_run_log_service.py` | Current audit-agent execution logging and retention/policy support. |
 
-The phase AI endpoints and configurable canvas agents are distinct existing
-execution paths. The admin demo builder also calls phase services. Do not remove
-one because the other exists, or merge their prompts, validation, context or error
-behavior without a separately scoped behavior change.
+Plans are generated only by the canvas agents. For findings and the report, the
+phase AI endpoints and the canvas agents are distinct execution paths; do not merge
+them without a separately scoped behavior change. The admin demo builder uses a
+fixed sample plan, then the phase services.
+
+The map draws no phase areas. `phaseLayouts` in `map_state.json` stays as the
+coordinates that place cards; only the backend writes it.
 
 On the frontend, `App.tsx` owns navigation and project selection.
 `screens/AuditWorkspace.tsx` and `panels/DetailPanel.tsx` coordinate the audit map.
@@ -41,9 +44,9 @@ cards through workspace selection, viewport focus and the existing detail panel.
 (`engine/`: profile, templates, runner, report), the run map and the run, plan and
 result screens. See the [data quality design](data-quality-design.md).
 `features/data-analytics/` owns the Data Analytics screen. Coverage Assessment shows
-the assessment as a five-column React Flow graph (data, tests, available analytics,
-additional procedures, information and actions) with a details drawer, the change
-proposals, the request list and the hand-off. It imports no other feature. See the
+the assessment as a React Flow map with one row per audit test (test, data, check,
+still needed), a short side panel, the suggested changes, the request list and the
+hand-off. It imports no other feature. See the
 [data analytics design](data-analytics-design.md).
 
 `components/` contains generic controls. `api/client.ts` owns HTTP transport,

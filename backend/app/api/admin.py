@@ -29,6 +29,7 @@ from app.runtime import (
 from app.services.audit_map_service import audit_map_service
 from app.services.fieldwork_service import fieldwork_service
 from app.features.findings.service import finding_service
+from app.features.planning.demo import sample_plan
 from app.features.planning.service import planning_service
 from app.features.reporting.service import report_service
 from app.store.project_store import project_store
@@ -38,9 +39,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 DEMO_STEPS = [
     "Create audit project",
-    "Generate objectives",
-    "Generate risks",
-    "Generate tests",
+    "Add sample plan",
     "Approve planning",
     "Create fieldwork items",
     "Generate findings",
@@ -104,9 +103,7 @@ async def _run_full_demo(job: DemoJobStatus, payload: DemoCreateRequest) -> None
             job.status = "completed"
             return
 
-        await _run_step(job, "Generate objectives", lambda: planning_service.generate_objectives(audit.id))
-        await _run_step(job, "Generate risks", lambda: planning_service.generate_risks(audit.id))
-        await _run_step(job, "Generate tests", lambda: planning_service.generate_tests(audit.id))
+        await _run_step(job, "Add sample plan", lambda: project_store.save_planning(audit.id, sample_plan(audit.title, audit.description)))
         await _run_step(job, "Approve planning", lambda: planning_service.approve(audit.id))
         await _run_step(
             job,

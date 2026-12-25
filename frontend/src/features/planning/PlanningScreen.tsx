@@ -201,6 +201,7 @@ export function PlanningScreen({
                                     value={test.test_type}
                                     onChange={(event) => updateTest(workstreamIndex, objectiveIndex, riskIndex, testIndex, "test_type", event.target.value)}
                                   >
+                                    <option value="Design and Operation">Design and Operation</option>
                                     <option value="Test of Design">Test of Design</option>
                                     <option value="Test of Operating Effectiveness">Test of Operating Effectiveness</option>
                                     <option value="Detailed Test">Detailed Test</option>

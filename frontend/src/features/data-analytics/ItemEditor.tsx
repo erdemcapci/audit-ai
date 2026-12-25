@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ACTION_TYPE, FEASIBILITY, live } from "./model";
 import type { Assessment, ColumnRef, ItemContent, Kind } from "./types";
 
-const KIND_LABEL: Record<Kind, string> = { scope: "Relevance", requirement: "Requirement", analytic: "Analytic", procedure: "Procedure", action: "Request or action" };
+const KIND_LABEL: Record<Kind, string> = { scope: "Relevance", requirement: "Requirement", analytic: "Analytic", action: "Request" };
 
 /** One form for every kind; only the fields that apply are shown. The server checks columns and links again. */
 export function ItemEditor({ assessment, kind, initial, busy, onSave, onCancel }: {
@@ -19,7 +19,7 @@ export function ItemEditor({ assessment, kind, initial, busy, onSave, onCancel }
   const items = live(assessment.items).filter((i) => i.test_ids.some((t) => c.test_ids.includes(t)));
   const titles = new Map(assessment.tests.map((t) => [t.id, t.title]));
   const hasColumn = (ref: ColumnRef) => c.columns.some((x) => x.table === ref.table && x.column === ref.column);
-  const multiTest = kind === "analytic" || kind === "procedure" || kind === "action";
+  const multiTest = kind === "analytic" || kind === "action";
 
   return (
     <form className="da-editor" onSubmit={(e) => { e.preventDefault(); onSave(c); }}>
@@ -28,16 +28,16 @@ export function ItemEditor({ assessment, kind, initial, busy, onSave, onCancel }
         <label>Is data analytics relevant for this test?
           <select value={c.relevance} onChange={(e) => set({ relevance: e.target.value as ItemContent["relevance"] })}>
             <option value="analytics">Yes, data can help</option>
-            <option value="not_analytics">No, a manual procedure</option>
+            <option value="not_analytics">No</option>
           </select>
         </label>
       ) : (
-        <label>{kind === "requirement" ? "What must be true" : "Title"}
+        <label>{kind === "requirement" ? "What the data must show" : "Title"}
           <input value={c.title} onChange={(e) => set({ title: e.target.value })} maxLength={300} required />
         </label>
       )}
       {kind !== "requirement" && kind !== "action" ? (
-        <label>{kind === "scope" ? "Why" : kind === "analytic" ? "What it checks" : "Description"}
+        <label>{kind === "scope" ? "Why" : "What it checks"}
           <textarea rows={2} value={c.text} onChange={(e) => set({ text: e.target.value })} />
         </label>
       ) : null}
@@ -80,22 +80,6 @@ export function ItemEditor({ assessment, kind, initial, busy, onSave, onCancel }
           </label>
         </>
       ) : null}
-      {kind === "procedure" ? (
-        <label>Type
-          <select value={c.procedure_type || "manual"} onChange={(e) => set({ procedure_type: e.target.value as ItemContent["procedure_type"] })}>
-            <option value="manual">Manual procedure</option>
-            <option value="follow_up">Follow-up, only if an analytic finds exceptions</option>
-          </select>
-        </label>
-      ) : null}
-      {kind === "procedure" && c.procedure_type === "follow_up" ? (
-        <label>After which analytic
-          <select value={c.after_id} onChange={(e) => set({ after_id: e.target.value })}>
-            <option value="">Choose</option>
-            {items.filter((i) => i.kind === "analytic").map((i) => <option key={i.id} value={i.id}>{i.title}</option>)}
-          </select>
-        </label>
-      ) : null}
       {kind === "action" ? (
         <>
           <label>Type
@@ -105,11 +89,10 @@ export function ItemEditor({ assessment, kind, initial, busy, onSave, onCancel }
           </label>
           <label>Fields and their meaning<input value={c.fields} onChange={(e) => set({ fields: e.target.value })} /></label>
           <label>Period or scope<input value={c.period} onChange={(e) => set({ period: e.target.value })} /></label>
-          <label className="da-inline"><input type="checkbox" checked={c.conditional} onChange={(e) => set({ conditional: e.target.checked })} /> Only needed if exceptions are found</label>
-          <Checks label="For" options={items.filter((i) => i.kind === "analytic" || i.kind === "procedure").map((i) => [i.id, i.title])} value={c.for_ids} onToggle={(id) => set({ for_ids: toggle(c.for_ids, id) })} />
+          <Checks label="For" options={items.filter((i) => i.kind === "analytic").map((i) => [i.id, i.title])} value={c.for_ids} onToggle={(id) => set({ for_ids: toggle(c.for_ids, id) })} />
         </>
       ) : null}
-      {kind === "analytic" || kind === "procedure" ? (
+      {kind === "analytic" ? (
         <Checks label="Requirements it supports" options={items.filter((i) => i.kind === "requirement").map((i) => [i.id, i.title])} value={c.requirement_ids}
           onToggle={(id) => set({ requirement_ids: toggle(c.requirement_ids, id) })} />
       ) : null}

@@ -9,6 +9,11 @@ from app.context.models import ContextPack
 from app.llm.router import get_llm_provider
 from app.models import AuditProject, FieldworkItem, Finding, FindingDraftRequest
 
+DRAFTED_FIELDS = (
+    "title", "issue", "criteria", "root_cause", "impact", "recommendation",
+    "management_action", "severity", "evidence_needed", "validation_questions",
+)
+
 
 class FindingAgent:
     async def run(
@@ -51,13 +56,16 @@ class FindingAgent:
                 "```",
             ]
         )
-        response = await get_llm_provider().generate(SYSTEM_PROMPT, FINDING_PROMPT.format(finding_context=context))
+        # replace, not format: the prompt holds a JSON example with braces.
+        prompt = FINDING_PROMPT.replace("{finding_context}", context)
+        response = await get_llm_provider().generate(SYSTEM_PROMPT, prompt)
         if capture is not None:
             capture["provider"] = response.provider
             capture["model"] = response.model
-            capture.setdefault("exchanges", []).append({"system_prompt": SYSTEM_PROMPT, "user_prompt": FINDING_PROMPT.format(finding_context=context)})
+            capture.setdefault("exchanges", []).append({"system_prompt": SYSTEM_PROMPT, "user_prompt": prompt})
             capture.setdefault("raw_responses", []).append(response.raw_response)
         data, warning = parse_or_warn(response.content)
         if not data:
             raise ValueError(warning)
-        return Finding(raw_description=request.raw_description, linked_fieldwork_item_id=request.fieldwork_item_id, **data)
+        fields = {key: data[key] for key in DRAFTED_FIELDS if data.get(key) is not None}
+        return Finding(raw_description=request.raw_description, linked_fieldwork_item_id=request.fieldwork_item_id, **fields)

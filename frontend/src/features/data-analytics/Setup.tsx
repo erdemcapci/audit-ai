@@ -2,23 +2,24 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "../../api/client";
 import type { PlanningState } from "../../types";
 import { TablePicker } from "./TablePicker";
+import type { Assessment } from "./types";
 
 type PlanTest = { id: string; title: string; workstream: string };
 
-/** Choose tables and tests, then Assess coverage. Used for the first assessment and for Start fresh. */
-export function Setup({ projectId, initialTables, fresh, busy, aiMessage, onAssess, onCancel }: {
+/** Choose tables and tests, then Assess coverage or Run again. */
+export function Setup({ projectId, current, busy, aiMessage, onAssess, onCancel }: {
   projectId: string;
-  initialTables: string[];
-  fresh: boolean;
+  current: Assessment | null;
   busy: boolean;
   aiMessage: string;
-  onAssess: (body: { table_ids: string[]; test_ids: string[]; context: string; fresh: boolean }) => void;
+  onAssess: (body: { table_ids: string[]; test_ids: string[]; context: string; version?: number }) => void;
   onCancel?: () => void;
 }) {
-  const [tables, setTables] = useState<string[]>(initialTables);
+  const [tables, setTables] = useState<string[]>(current?.table_ids ?? []);
   const [tests, setTests] = useState<PlanTest[] | null>(null);
-  const [scope, setScope] = useState<"all" | string>("all");
-  const [context, setContext] = useState("");
+  const [scope, setScope] = useState<string>("all");
+  const [context, setContext] = useState(current?.context ?? "");
+  const approved = current?.coverage.filter((c) => c.approved).map((c) => c.test_id) ?? [];
 
   useEffect(() => {
     apiRequest<PlanningState>(`/api/projects/${encodeURIComponent(projectId)}/planning`)
@@ -26,29 +27,35 @@ export function Setup({ projectId, initialTables, fresh, busy, aiMessage, onAsse
       .catch(() => setTests([]));
   }, [projectId]);
 
-  const ready = tables.length > 0 && Boolean(tests?.length) && !aiMessage && !busy;
+  const open = tests?.filter((t) => !approved.includes(t.id)) ?? []; // approved tests stay as they are
+  const ready = tables.length > 0 && open.length > 0 && !aiMessage && !busy;
   return (
     <div className="da-setup">
-      {fresh ? <div className="da-banner">A fresh assessment replaces the current one on screen. The current one is kept in the project's history, and analytics already sent to Analysis Execution stay as they are.</div> : null}
+      {current ? (
+        <div className="da-banner">
+          The AI starts from zero and does not look at the earlier result. Your own edits to these tests are replaced too.
+          {approved.length ? ` ${approved.length} approved test${approved.length === 1 ? " stays" : "s stay"} as ${approved.length === 1 ? "it is" : "they are"}.` : " Approve a test first if you want to keep it as it is."} You can go back to the previous result.
+        </div>
+      ) : null}
       <section>
         <h4>1. Data</h4>
-        <p className="muted da-hint">Select one or more tables. Combinations matter: orders, invoices and a vendor list together allow more than each alone.</p>
-        <TablePicker projectId={projectId} selected={tables} onChange={setTables} canWrite />
+        <p className="muted da-hint">Select everything you have. Tables that belong together are combined automatically.</p>
+        <TablePicker projectId={projectId} selected={tables} onChange={setTables} canWrite unused={current?.unused} />
       </section>
       <section>
         <h4>2. Audit tests</h4>
-        {tests === null ? <p className="muted">Loading the audit plan…</p> : tests.length ? (
+        {tests === null ? <p className="muted">Loading the audit plan…</p> : open.length ? (
           <div className="da-scope">
-            <label><input type="radio" checked={scope === "all"} onChange={() => setScope("all")} /> All {tests.length} tests of the audit plan</label>
+            <label><input type="radio" checked={scope === "all"} onChange={() => setScope("all")} /> {approved.length ? `All ${open.length} tests that are not approved` : `All ${open.length} tests of the audit plan`}</label>
             <label>
-              <input type="radio" checked={scope !== "all"} onChange={() => setScope(tests[0].id)} /> One test:
+              <input type="radio" checked={scope !== "all"} onChange={() => setScope(open[0].id)} /> {current ? "Only one test; the others stay:" : "One test:"}
               <select value={scope === "all" ? "" : scope} onChange={(e) => setScope(e.target.value)} disabled={scope === "all"}>
                 {scope === "all" ? <option value="">Choose a test</option> : null}
-                {tests.map((t) => <option key={t.id} value={t.id}>{t.workstream} · {t.title}</option>)}
+                {open.map((t) => <option key={t.id} value={t.id}>{t.workstream} · {t.title}</option>)}
               </select>
             </label>
           </div>
-        ) : <p className="da-warn">The audit plan has no tests yet. Create them in Audit Planning first.</p>}
+        ) : <p className="da-warn">{tests.length ? "Every test is approved. Undo the approval of a test to run it again." : "The audit plan has no tests yet. Create them in Audit Planning first."}</p>}
       </section>
       <section>
         <h4>3. Business context <span className="muted">(optional)</span></h4>
@@ -56,11 +63,11 @@ export function Setup({ projectId, initialTables, fresh, busy, aiMessage, onAsse
           placeholder="For example: approval limits are 10,000 and 50,000; payments run twice a week." />
       </section>
       <div className="da-actions">
-        <button className="da-btn da-btn-primary" disabled={!ready} onClick={() => onAssess({ table_ids: tables, test_ids: scope === "all" ? [] : [scope], context, fresh })}>
-          {busy ? "Assessing…" : "Assess coverage"}
+        <button className="da-btn da-btn-primary" disabled={!ready} onClick={() => onAssess({ table_ids: tables, test_ids: scope === "all" ? [] : [scope], context, version: current?.version })}>
+          {busy ? "Assessing…" : current ? "Run again" : "Assess coverage"}
         </button>
         {onCancel ? <button className="da-btn" onClick={onCancel} disabled={busy}>Cancel</button> : null}
-        <span className="muted da-hint">The AI sees column names, types and up to three common values per column. It never sees the rows. No code is written or run.</span>
+        <span className="muted da-hint">The AI sees the columns and a few example values, never the rows. This can take a few minutes.</span>
       </div>
       {aiMessage ? <p className="da-warn">{aiMessage}</p> : null}
     </div>

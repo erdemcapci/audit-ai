@@ -19,8 +19,6 @@ def get_audit_map(project_id: str) -> AuditMap:
 def update_audit_map(request: Request, project_id: str, update: MapStateUpdate) -> MapState:
     ensure_project_write_allowed(request, project_id)
     state = project_store.load_map_state(project_id)
-    if update.phaseLayouts is not None:
-        state.phaseLayouts = update.phaseLayouts
     if update.nodePositions is not None:
         state.nodePositions = update.nodePositions
     if update.nodeDimensions is not None:

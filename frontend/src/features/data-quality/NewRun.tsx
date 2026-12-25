@@ -15,7 +15,8 @@ import { formatBytes, UploadIcon, Working } from "./ui";
 /** Sample files bundled with the app (frontend/public/sample-data). The only source in the hosted showcase. */
 const SAMPLES = [
   { file: "sample_invoices.csv", title: "Invoices", text: "25,000 invoices with customer, tax number, date and amount." },
-  { file: "sample_materials.csv", title: "Material master", text: "30,000 SAP-style materials from four source systems." }
+  { file: "sample_materials.csv", title: "Material master", text: "30,000 SAP-style materials from four source systems." },
+  { file: "sample_approvals.csv", title: "Invoice approvals", text: "24,900 approvals with approver, limit and material." }
 ];
 
 export type RunCache = { record: RunRecord; data: Dataset; bytes: ArrayBuffer; results: RunResults };

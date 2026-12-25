@@ -16,7 +16,7 @@ export function conciseText(text: string, limit = 220) {
   return `${excerpt.slice(0, excerpt.lastIndexOf(" ") > limit / 2 ? excerpt.lastIndexOf(" ") : undefined)}…`;
 }
 const groupLabels: Record<string, string> = {
-  auditNode: "Audits", phaseNode: "Sections", workstreamNode: "Workstreams", objectiveNode: "Objectives",
+  auditNode: "Audits", workstreamNode: "Workstreams", objectiveNode: "Objectives",
   riskNode: "Risks", testNode: "Tests", agentNode: "Agents"
 };
 export const artifactGroup = (type: string) => groupLabels[type] || "Other plan items";

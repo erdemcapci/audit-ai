@@ -6,8 +6,7 @@ import type { AutoLayoutConfig } from "../types";
 const DEFAULT_CONFIG: AutoLayoutConfig = {
   horizontal_gap: 620,
   vertical_gap: 50,
-  card_width: 560,
-  phase_gap: 160
+  card_width: 560
 };
 
 const STORAGE_KEY = "assurenodia.autoLayoutConfig";
@@ -72,13 +71,6 @@ export function AutoLayoutPanel({
           min={560}
           value={config.card_width}
           onChange={(event) => update("card_width", event.target.value)}
-        />
-        <TextInput
-          label="Distance between phase sections"
-          type="number"
-          min={0}
-          value={config.phase_gap}
-          onChange={(event) => update("phase_gap", event.target.value)}
         />
         <div className="button-row">
           <Button onClick={apply} disabled={busy}>{busy ? "Applying" : "Apply Auto Layout"}</Button>

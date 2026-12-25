@@ -13,13 +13,12 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-const blank = { test_ids: [], title: "", text: "", rationale: "", relevance: "", status: "", requirement_ids: [], columns: [], missing: [], evidence: "", priority: "",
-  procedure_type: "", after_id: "", action_type: "", for_ids: [], fields: "", period: "", conditional: false };
+const blank = { test_ids: [], title: "", text: "", rationale: "", relevance: "", status: "", requirement_ids: [], columns: [], missing: [], evidence: "", priority: "", action_type: "", for_ids: [], fields: "", period: "" };
 const item = (id, kind, fields) => ({ ...blank, id, kind, revision: 1, approved_revision: 0, approved_at: "", retired: false, source: "ai", request_status: kind === "action" ? "pending" : "", history: [], ...fields });
-const cov = (test_id, state, extra = {}) => ({ test_id, state, requirements: [], supported: 0, partial: 0, manual: 0, gaps: 0, total: 0, approved: false, changed: false, ...extra });
+const cov = (test_id, state, extra = {}) => ({ test_id, state, requirements: [], supported: 0, partial: 0, gaps: 0, total: 0, approved: false, changed: false, ...extra });
 const assessment = {
   id: "as", created_at: "", updated_at: "", version: 3, table_ids: ["D1", "D2"], test_ids: ["t1", "t2", "t3"], context: "", pending: [], pending_source: "", pending_summary: "",
-  provider: "demo", model: "", demo: true, summary: "", events: [], missing_table_ids: ["D2"], stale: false, affected_ids: [], handed_off: {}, archived: 0,
+  provider: "demo", model: "", demo: true, summary: "", extras: [], unused: {}, events: [], missing_table_ids: ["D2"], stale_ids: [], new_data_ids: [], previous_id: "", affected_ids: [], table_links: [], item_links: {}, unlinked_ids: [], columns_left_out: {}, handed_off: {},
   totals: {},
   tables: [{ id: "D1", name: "invoices.csv", rows: 10, columns: [], profiled_rows: 10, added_at: "" }, { id: "D2", name: "vendors.csv", rows: 5, columns: [], profiled_rows: 5, added_at: "" }],
   tests: [{ id: "t1", title: "Duplicates", path: "AP › Valid › Fraud", workstream: "AP", in_plan: true }, { id: "t2", title: "Approval limits", path: "", workstream: "AP", in_plan: true },
@@ -29,56 +28,89 @@ const assessment = {
     item("s1", "scope", { test_ids: ["t1"], relevance: "analytics" }),
     item("a1", "analytic", { test_ids: ["t1", "t2"], title: "Duplicate invoices", status: "feasible", columns: [{ table: "D1", column: "amount" }, { table: "D2", column: "vendor" }] }),
     item("a2", "analytic", { test_ids: ["t2"], title: "Approver check", status: "blocked", missing: ["approver"] }),
-    item("p1", "procedure", { test_ids: ["t1"], title: "Ask AP about duplicates", procedure_type: "follow_up", after_id: "a1" }),
     item("q1", "action", { test_ids: ["t2"], title: "Approval matrix", action_type: "new_table", fields: "approver, limit", for_ids: ["a2"], rationale: "Needed for the approver check." }),
     item("q2", "action", { test_ids: ["t1"], title: "Approval matrix", action_type: "new_table", fields: "approver, limit" }),
-    item("q3", "action", { test_ids: ["t1"], title: "Was it paid twice?", action_type: "question", for_ids: ["p1"], conditional: true }),
+    item("q3", "action", { test_ids: ["t1"], title: "Was it paid twice?", action_type: "question", for_ids: ["a1"] }),
     item("x1", "analytic", { test_ids: ["t1"], title: "Old check", status: "feasible", retired: true })
   ]
 };
 
-test("five columns: feasible analytics in column 3, other work in 4, actions in 5; retired items are left out", () => {
-  const { nodes } = model.buildGraph(assessment, "all", null);
-  const col = Object.fromEntries(nodes.map((n) => [n.id, n.col]));
-  assert.deepEqual(col, { D1: 0, D2: 0, t1: 1, t2: 1, t3: 1, a1: 2, a2: 3, p1: 3, q1: 4, q2: 4, q3: 4 });
-  assert.equal(nodes.filter((n) => n.id === "a1").length, 1); // shared by two tests, shown once
-  assert.equal(nodes.find((n) => n.id === "D2").warn, "File no longer stored");
-  assert.match(nodes.find((n) => n.id === "a2").badges[0].label, /Blocked/);
+const row = (map, test) => map.nodes.filter((n) => n.id === test || n.id.startsWith(`${test}/`));
+
+test("each test has its own row: test, data, check, still needed; no line leaves the row", () => {
+  const map = model.buildMap(assessment, "all");
+  assert.deepEqual(row(map, "t2").map((n) => [n.kind, n.col, n.id]), [
+    ["test", 0, "t2"], ["data", 1, "t2/data:D1,D2"], ["check", 2, "t2/a1"], ["check", 2, "t2/a2"], ["need", 3, "t2/a2/q1"]]);
+  assert.deepEqual(map.nodes.find((n) => n.id === "t2/data:D1,D2").tables, ["invoices.csv", "vendors.csv"]); // two tables, one card
+  for (const e of map.edges) assert.equal(e.source.split("/")[0], e.target.split("/")[0]);
+  // The blocked check has no data of its own, so it hangs on the test.
+  assert.ok(map.edges.some((e) => e.source === "t2" && e.target === "t2/a2"));
+  assert.ok(map.edges.some((e) => e.source === "t2/a2" && e.target === "t2/a2/q1"));
+  assert.equal(map.nodes.find((n) => n.id === "t1/data:D1,D2").warn, "File not stored");
 });
 
-test("edges say what each link means", () => {
-  const { edges } = model.buildGraph(assessment, "all", null);
-  const kind = (s, t) => edges.find((e) => e.source === s && e.target === t)?.kind;
-  assert.equal(kind("D1", "t1"), "data");
-  assert.equal(kind("D2", "t2"), "data"); // one analytic, two tables, two tests
-  assert.equal(kind("t1", "a1"), "supports");
-  assert.equal(kind("t2", "a2"), "additional");
-  assert.equal(kind("a1", "p1"), "follow_up");
-  assert.equal(kind("a2", "q1"), "requires");
-  assert.equal(kind("p1", "q3"), "conditional");
-  assert.equal(kind("t1", "q2"), "related");
+test("an approved test with an open gap says when tables were added after it", () => {
+  const coverage = assessment.coverage.map((c) => ({ ...c, approved: true }));
+  const label = (id, extra) => model.buildMap({ ...assessment, coverage, ...extra }, "all").nodes.find((n) => n.id === id).approval.label;
+  assert.equal(label("t2", {}), "✓ Approved");
+  assert.equal(label("t2", { new_data_ids: ["t1", "t2"] }), "✓ New data");
+  assert.equal(label("t1", { new_data_ids: ["t1", "t2"] }), "✓ Approved"); // already covered
 });
 
-test("the default view shows analytics-relevant tests; one test can be shown alone", () => {
-  const tests = (filter, focus) => model.buildGraph(assessment, filter, focus).nodes.filter((n) => n.kind === "test").map((n) => n.id);
-  assert.deepEqual(tests("relevant", null), ["t1", "t2"]);
-  assert.deepEqual(tests("all", null), ["t1", "t2", "t3"]);
-  assert.deepEqual(tests("relevant", "t2"), ["t2"]);
-  const focused = model.buildGraph(assessment, "relevant", "t2").nodes.map((n) => n.id);
-  assert.ok(focused.includes("a1") && focused.includes("q1") && !focused.includes("p1"));
+test("cards never overlap", () => {
+  const { nodes, lanes } = model.buildMap(assessment, "all");
+  for (const col of [0, 1, 2, 3]) {
+    const ys = nodes.filter((n) => n.col === col).map((n) => n.y).sort((p, q) => p - q);
+    ys.slice(1).forEach((y, i) => assert.ok(y - ys[i] >= model.CARD_H));
+  }
+  lanes.slice(1).forEach((l, i) => assert.ok(l.y > lanes[i].y + lanes[i].height));
 });
 
-test("selecting a node lights up what it is joined to", () => {
-  const { edges } = model.buildGraph(assessment, "all", null);
-  assert.equal(model.connected(edges, null), null);
-  const lit = model.connected(edges, "a2");
-  assert.deepEqual([...lit].sort(), ["a2", "q1", "t2"].concat(["D1", "D2"]).sort());
+test("a check used by several tests is repeated with the same number, and removed items keep theirs", () => {
+  const map = model.buildMap(assessment, "all");
+  assert.deepEqual(map.nodes.filter((n) => n.itemId === "a1").map((n) => [n.id, n.num]), [["t1/a1", "A1"], ["t2/a1", "A1"]]);
+  const num = model.numbers({ ...assessment, items: assessment.items.map((i) => (i.id === "a1" ? { ...i, retired: true } : i)) });
+  assert.equal(num.get("a2"), "A2");
+  assert.equal(num.get("t3"), "T3");
+  assert.equal(model.testNumbers(num, ["t1", "t2", "t3"], 2), "T1, T2 and 1 more");
 });
 
-test("coverage text uses counts, with partial support apart", () => {
-  assert.equal(model.coverageText(assessment.coverage[1]), "1 of 3 requirements supported by data · 1 partly, 1 gap");
-  assert.equal(model.coverageText(assessment.coverage[2]), "Not an analytics test");
-  assert.equal(model.coverageText(undefined), "Not assessed");
+test("a request without a check still shows", () => {
+  assert.ok(model.buildMap(assessment, "all").nodes.some((n) => n.id === "t1/loose/q2"));
+});
+
+test("a missing field without a request is still shown, and a test data analytics cannot help with is not", () => {
+  const items = assessment.items.filter((i) => i.id !== "q1");
+  const map = model.buildMap({ ...assessment, items }, "all");
+  assert.equal(map.nodes.find((n) => n.id === "t2/a2/missing").text, "approver");
+  assert.deepEqual(map.lanes.map((l) => l.id), ["t1", "t2"]);
+});
+
+test("tests are filtered by state, name or number", () => {
+  assert.deepEqual(model.visibleTests(assessment, "all"), ["t1", "t2"]);
+  assert.deepEqual(model.visibleTests(assessment, "partly"), ["t2"]);
+  const worse = { ...assessment, coverage: [cov("t1", "no_data"), cov("t2", "partly"), cov("t3", "covered")] };
+  assert.deepEqual(model.visibleTests(worse, "all"), ["t3", "t2", "t1"]); // what works comes first
+  assert.deepEqual(model.visibleTests(assessment, "all", "limits"), ["t2"]);
+  assert.deepEqual(model.visibleTests(assessment, "all", "T2"), ["t2"]);
+});
+
+test("the headline says it in one sentence", () => {
+  assert.equal(model.headline(assessment), "Your data can fully cover 1 and partly cover 1 of 2 audit tests.");
+  assert.equal(model.headline({ ...assessment, items: [], coverage: [cov("t3", "no_data")] }), "Your data cannot cover any of 1 audit test yet.");
+});
+
+test("a click is read back as a test, an item or tables", () => {
+  assert.deepEqual(model.parseSelection("t1/a1"), { testId: "t1", itemId: "a1", tableIds: [] });
+  assert.deepEqual(model.parseSelection("/q1"), { testId: "", itemId: "q1", tableIds: [] });
+  assert.deepEqual(model.parseSelection("t1/data:D1,D2"), { testId: "t1", itemId: "", tableIds: ["D1", "D2"] });
+});
+
+test("only approved possible checks on fitting tables are ready to run", () => {
+  const ok = { ...assessment, items: assessment.items.map((i) => (i.id === "a1" ? { ...i, approved_revision: 1 } : i)) };
+  assert.deepEqual(model.readyAnalytics(assessment), []);
+  assert.deepEqual(model.readyAnalytics(ok).map((i) => i.id), ["a1"]);
+  assert.deepEqual(model.readyAnalytics({ ...ok, unlinked_ids: ["a1"] }), []);
 });
 
 test("the request text merges equal requests across tests and splits data from questions", () => {
@@ -86,7 +118,33 @@ test("the request text merges equal requests across tests and splits data from q
   assert.equal(text.match(/Approval matrix/g).length, 1);
   assert.match(text, /For: Approval limits; Duplicates/);
   assert.match(text, /Data\n\n1\. Approval matrix\n   Fields: approver, limit/);
-  assert.match(text, /Questions, documents and other requests\n\n2\. Was it paid twice\?/);
+  assert.match(text, /Questions\n\n2\. Was it paid twice\?/);
+});
+
+test("after a removal, the note names the check and counts what went with it", () => {
+  const gone = ["a1", "q3"];
+  const a = { ...assessment, undo: assessment.items.filter((i) => gone.includes(i.id) || i.id === "q1"), items: assessment.items.map((i) => (gone.includes(i.id) ? { ...i, retired: true } : i)) };
+  assert.equal(model.removedText(a), "Removed “Duplicate invoices” and 1 linked item.");
+  assert.equal(model.removedText({ ...assessment, undo: [] }), "");
+});
+
+test("linked titles are listed once, with how many tests share the wording", () => {
+  const a = { ...assessment, items: [...assessment.items,
+    item("r1", "requirement", { test_ids: ["t1"], title: "Recorded in the right period" }),
+    item("r2", "requirement", { test_ids: ["t2"], title: "Recorded in the right period" }),
+    item("r3", "requirement", { test_ids: ["t2"], title: "Approved by an authorised person" })] };
+  assert.deepEqual(model.linkedTitles(a, ["r1", "r2", "r3"]), ["Recorded in the right period (2 tests)", "Approved by an authorised person"]);
+  assert.deepEqual(model.linkedTitles(a, ["a1", "x1"]), ["Duplicate invoices"]);
+});
+
+test("links between tables are shown in words, and tables without one are named", () => {
+  const link = { left: { table: "D1", column: "vendor_id" }, right: { table: "D2", column: "id" }, kind: "key", match_percent: 97.6, ignore_zeros: true, source: "found" };
+  assert.equal(model.linkText(assessment, link), "invoices.csv › vendor_id = vendors.csv › id (98% match, ignoring leading zeros)");
+  assert.match(model.linkText(assessment, { ...link, kind: "same_columns" }), /can be stacked/);
+  assert.deepEqual(model.unlinkedTables(assessment), ["invoices.csv", "vendors.csv"]);
+  assert.deepEqual(model.unlinkedTables({ ...assessment, table_links: [link] }), []);
+  const { nodes } = model.buildMap({ ...assessment, unlinked_ids: ["a1"] }, "all");
+  assert.equal(nodes.find((n) => n.id === "t1/a1").warn, "Tables not linked");
 });
 
 test("the feature imports no other feature, and only the workspace imports it", () => {
@@ -101,4 +159,32 @@ test("the feature imports no other feature, and only the workspace imports it", 
       assert.equal(rel, "screens/AuditWorkspace.tsx");
     }
   }
+});
+
+test("the history says when and which model", () => {
+  const h = { revision: 1, op: "ADD", source: "ai", reason: "", at: "2026-12-25T14:00:48", content: blank };
+  assert.match(model.revisionText({ ...h, model: "gpt-5.6-terra" }), /25 Dec 2026.*14:00 · Added by AI \(gpt-5\.6-terra\)$/);
+  assert.match(model.revisionText({ ...h, model: "deterministic-demo" }), /Added by demo mode \(no AI\)$/);
+  assert.match(model.revisionText({ ...h, op: "UPDATE", source: "auditor" }), /Changed by auditor$/);
+});
+
+test("suggested changes: one row per check, its request inside, the rest follows the decision", () => {
+  const change = (id, kind, item_id, fields, op = "ADD") => ({ id, op, kind, item_id, base_revision: 0, reason: "", model: "", content: op === "RETIRE" ? null : { ...blank, ...fields } });
+  const a = { items: assessment.items, pending: [
+    change("c1", "scope", "s1", { relevance: "analytics", text: "New wording" }, "UPDATE"),
+    change("c2", "requirement", "r9", { title: "Show where payments went" }),
+    change("c3", "analytic", "a9", { title: "Payments after a change", status: "blocked", requirement_ids: ["r9"] }),
+    change("c4", "action", "q9", { title: "Payment accounts", for_ids: ["a9"] }),
+    change("c5", "analytic", "a1", {}, "RETIRE"),
+    change("c6", "action", "q3", {}, "RETIRE")
+  ] };
+  const { rows, background } = model.changeRows(a);
+  assert.deepEqual(rows.map((r) => [r.change.id, r.requests.map((c) => c.id)]), [["c3", ["c4"]], ["c5", ["c6"]]]);
+  assert.deepEqual(background.map((c) => c.id), ["c1", "c2"]);
+  assert.deepEqual(model.acceptedChanges(a, ["c3", "c5"]), ["c1", "c2", "c3", "c4", "c5", "c6"]);
+  assert.deepEqual(model.acceptedChanges(a, ["c5"]), ["c1", "c5", "c6"]); // the thing to show stays out with its check
+  assert.deepEqual(model.acceptedChanges(a, []), []);
+  const only = { items: assessment.items, pending: [a.pending[0], a.pending[1]] };
+  assert.deepEqual(model.changeRows({ ...only, pending: [a.pending[0]] }).rows.map((r) => r.change.id), ["c1"]); // never an empty panel
+  assert.deepEqual(model.acceptedChanges(only, ["c2"]), ["c1", "c2"]);
 });

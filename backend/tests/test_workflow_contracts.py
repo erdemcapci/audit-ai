@@ -1,6 +1,7 @@
 """Public workflow contracts characterized before capability extraction."""
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 import sys
 import tempfile
@@ -11,10 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient
 
+from app.api.admin import _new_job, _run_full_demo
 from app.config import settings
+from app.features.planning.demo import sample_plan
 from app.main import app
 from app.features.reporting.normalization import report_from_agent_data
 from app.features.planning_readiness.service import planning_readiness_service
+from app.models import DemoCreateRequest
 from app.store.file_store import FileStore
 from app.store.project_store import project_store
 
@@ -47,11 +51,8 @@ class WorkflowContractTests(unittest.TestCase):
         return response.json()
 
     def test_phase_workflow_persistence_and_export(self):
-        plan = self.post("/planning/generate-objectives")
-        self.assertEqual(plan["stage"], "objectives_generated")
+        plan = project_store.save_planning(self.project_id, sample_plan("Procurement Audit", "Review vendor approvals.")).model_dump()
         self.assertEqual(plan["workstreams"][0]["name"], "Procurement Governance")
-        self.post("/planning/generate-risks")
-        plan = self.post("/planning/generate-tests")
         tests = [test for ws in plan["workstreams"] for obj in ws["objectives"] for risk in obj["risks"] for test in risk["tests"]]
         self.assertTrue(tests)
         approved = self.post("/planning/approve")
@@ -76,6 +77,14 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertFalse(reopened["approved"])
         self.assertEqual(reopened["stage"], "tests_generated")
         self.assertEqual(self.client.get(self.base + "/planning").json(), reopened)
+
+    def test_admin_demo_builds_a_complete_project(self):
+        job = _new_job()
+        payload = DemoCreateRequest(title="Procurement Audit", description="Review vendor approvals.", runFullDemo=True)
+        asyncio.run(_run_full_demo(job, payload))
+        self.assertEqual((job.status, job.error or ""), ("completed", ""))
+        self.assertEqual({step.status for step in job.steps}, {"completed"})
+        self.assertTrue(project_store.load_report(job.projectId).draft_markdown)
 
     def test_canvas_generators_and_downstream_drafts(self):
         selected = self.project_id
@@ -110,7 +119,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(review["weights"], {"deterministic": 0.65, "ai": 0.35})
         persisted = project_store.load_planning_readiness(self.project_id).model_dump()
         self.assertEqual(persisted["latest_successful_ai_review"], review["ai_review"])
-        self.post("/planning/generate-objectives")
+        project_store.save_planning(self.project_id, sample_plan("Procurement Audit", "Review vendor approvals."))
         stale = self.client.get(self.base + "/planning/readiness").json()
         self.assertEqual(stale["overall_status"], "stale_ai_review")
         self.assertIsNone(stale["overall_score"])

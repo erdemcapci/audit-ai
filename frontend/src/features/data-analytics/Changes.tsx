@@ -1,64 +1,73 @@
 import { useState } from "react";
 import { Badge } from "../../components/Badge";
-import { FEASIBILITY } from "./model";
+import { FEASIBILITY, acceptedChanges, changeRows } from "./model";
 import type { Assessment, Change, ItemContent } from "./types";
 
-const OP = { ADD: { label: "Add", tone: "green" }, UPDATE: { label: "Change", tone: "amber" }, RETIRE: { label: "Remove", tone: "red" } } as const;
-const KIND = { scope: "relevance", requirement: "requirement", analytic: "analytic", procedure: "procedure", action: "request" } as const;
+const OP = { ADD: { label: "New", tone: "green" }, UPDATE: { label: "Changed", tone: "amber" }, RETIRE: { label: "Remove", tone: "red" } } as const;
+const KIND = { scope: "use of data", requirement: "thing to show", analytic: "check", action: "request" } as const;
 
-/** The AI's proposed changes, one line each. Nothing changes until the auditor accepts. */
+/** The AI's suggestions: one short entry per check. Nothing changes until the auditor accepts. */
 export function Changes({ assessment, busy, canWrite, onDecide }: {
   assessment: Assessment;
   busy: boolean;
   canWrite: boolean;
   onDecide: (accept: string[], reject: string[]) => void;
 }) {
-  const [checked, setChecked] = useState<string[]>(assessment.pending.map((c) => c.id));
+  const { rows, background } = changeRows(assessment);
+  const [ticked, setTicked] = useState<string[]>(rows.map((r) => r.change.id));
   const items = new Map(assessment.items.map((i) => [i.id, i]));
   const tests = new Map(assessment.tests.map((t) => [t.id, t.title]));
-  const toggle = (id: string) => setChecked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
-  const source = assessment.pending_source.startsWith("request:") ? `your request on “${tests.get(assessment.pending_source.slice(8)) ?? "a test"}”` : "the new data";
+  const toggle = (id: string) => setTicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const test = assessment.pending_source.startsWith("request:") ? tests.get(assessment.pending_source.slice(8)) : undefined;
+  const title = (c: Change) => c.content?.title || items.get(c.item_id)?.title || c.content?.text || "Item";
+  const several = rows.length > 1;
+  const summary = assessment.demo ? "" : assessment.pending_summary;
+
+  function accept() {
+    const accepted = acceptedChanges(assessment, ticked);
+    onDecide(accepted, assessment.pending.map((c) => c.id).filter((id) => !accepted.includes(id)));
+  }
 
   return (
     <section className="da-changes">
       <div className="da-section-head">
-        <div>
-          <h4>Proposed changes from {source}</h4>
-          {assessment.pending_summary ? <p className="muted da-hint">{assessment.pending_summary}</p> : null}
-        </div>
+        <h4>{test ? `Suggested for “${test}”` : "Suggested by the AI"}</h4>
         {canWrite ? (
           <div className="da-actions">
-            <button className="da-btn da-btn-primary" disabled={busy || !checked.length} onClick={() => onDecide(checked, assessment.pending.filter((c) => !checked.includes(c.id)).map((c) => c.id))}>
-              Accept {checked.length} and reject the rest
+            <button className="da-btn da-btn-primary" disabled={busy || !ticked.length} onClick={accept}>
+              {!several ? "Accept" : ticked.length === rows.length ? "Accept all" : `Accept ${ticked.length}, reject the rest`}
             </button>
-            <button className="da-btn" disabled={busy} onClick={() => onDecide([], assessment.pending.map((c) => c.id))}>Reject all</button>
+            <button className="da-btn" disabled={busy} onClick={() => onDecide([], assessment.pending.map((c) => c.id))}>{several ? "Reject all" : "Reject"}</button>
           </div>
         ) : null}
       </div>
-      {assessment.pending.length ? (
-        <ul className="da-change-list">
-          {assessment.pending.map((change) => (
+      <ul className="da-change-list">
+        {rows.map(({ change, requests }) => {
+          const status = change.kind === "analytic" && change.op !== "RETIRE" && change.content?.status ? FEASIBILITY[change.content.status] : null;
+          return (
             <li key={change.id}>
               <label>
-                <input type="checkbox" checked={checked.includes(change.id)} onChange={() => toggle(change.id)} disabled={!canWrite} />
-                <Badge tone={OP[change.op].tone}>{OP[change.op].label}</Badge>
-                <span className="muted">{KIND[change.kind]}</span>
-                <strong>{title(change, items.get(change.item_id)?.title)}</strong>
+                {several ? <input type="checkbox" checked={ticked.includes(change.id)} onChange={() => toggle(change.id)} disabled={!canWrite} /> : null}
+                <Badge tone={OP[change.op].tone}>{`${OP[change.op].label} ${KIND[change.kind]}`}</Badge>
+                <strong>{title(change)}</strong>
+                {status ? <Badge tone={status.tone}>{`${status.icon} ${status.label}`}</Badge> : null}
               </label>
-              <div className="da-change-detail">
+              <div className={several ? "da-change-detail" : "da-change-detail da-change-single"}>
                 {diff(change, items.get(change.item_id)).map((line) => <span key={line}>{line}</span>)}
-                {change.reason ? <span className="muted">{change.reason}</span> : null}
+                {requests.map((r) => <span key={r.id}>{r.op === "RETIRE" ? "Request no longer needed" : "Request"}: {title(r)}</span>)}
               </div>
             </li>
-          ))}
-        </ul>
-      ) : <p className="muted">No changes: the current assessment already fits the data.</p>}
+          );
+        })}
+      </ul>
+      <details className="da-change-more">
+        <summary>Details</summary>
+        {summary ? <p>{summary}</p> : null}
+        {rows.map(({ change }) => change.content?.text && change.content.text !== title(change) ? <p key={change.id}><strong>{title(change)}:</strong> {change.content.text}</p> : null)}
+        {background.map((c) => <p key={c.id}><strong>{c.kind === "requirement" ? "To show" : "How data helps"}:</strong> {title(c)}</p>)}
+      </details>
     </section>
   );
-}
-
-function title(change: Change, current?: string): string {
-  return change.content?.title || current || change.content?.text || "Item";
 }
 
 /** What an UPDATE changes, in words. */
@@ -66,14 +75,13 @@ function diff(change: Change, current?: ItemContent): string[] {
   if (change.op !== "UPDATE" || !change.content || !current) return [];
   const next = change.content;
   const lines: string[] = [];
-  if (current.status !== next.status && next.status) lines.push(`Status: ${FEASIBILITY[current.status || "uncertain"].label} → ${FEASIBILITY[next.status].label}`);
-  if (current.title !== next.title) lines.push(`Title: “${current.title}” → “${next.title}”`);
-  if (current.relevance !== next.relevance) lines.push(`Relevance: ${current.relevance} → ${next.relevance}`);
-  const missingNow = next.missing.filter((m) => !current.missing.includes(m));
-  const missingGone = current.missing.filter((m) => !next.missing.includes(m));
-  if (missingGone.length) lines.push(`No longer missing: ${missingGone.join(", ")}`);
-  if (missingNow.length) lines.push(`Now missing: ${missingNow.join(", ")}`);
-  if (JSON.stringify(current.columns) !== JSON.stringify(next.columns)) lines.push(`Columns: ${next.columns.map((c) => c.column).join(", ") || "none"}`);
-  if (!lines.length) lines.push("Wording or links");
+  if (current.status !== next.status && next.status) lines.push(`Was: ${FEASIBILITY[current.status || "uncertain"].label}`);
+  if (current.title !== next.title) lines.push(`Was called “${current.title}”`);
+  if (current.relevance !== next.relevance) lines.push(next.relevance === "analytics" ? "Data can now help with this test" : "Data does not help with this test");
+  const gone = current.missing.filter((m) => !next.missing.includes(m));
+  const added = next.missing.filter((m) => !current.missing.includes(m));
+  if (gone.length) lines.push(`No longer missing: ${gone.join(", ")}`);
+  if (added.length) lines.push(`Now missing: ${added.join(", ")}`);
+  if (!lines.length) lines.push(JSON.stringify(current.columns) !== JSON.stringify(next.columns) ? "Uses other columns" : "Small changes in the wording");
   return lines;
 }

@@ -1,3 +1,5 @@
+import math
+
 from app.models import AuditMap, AutoLayoutRequest, FlowEdge, FlowNode, MapState, PhaseLayout, default_phase_layouts
 from app.store.project_store import project_store
 
@@ -5,9 +7,12 @@ from app.store.project_store import project_store
 NODE_WIDTH = 560
 NODE_HEIGHT = 140
 AGENT_MIN_WIDTH = 560
-AGENT_MIN_HEIGHT = 160
+AGENT_MIN_HEIGHT = 190
+AGENT_ROW_HEIGHT = 160
 AUDIT_NODE_OUTSIDE_GAP = 140
 AUDIT_NODE_TOP_OFFSET = 120
+# Phases are areas used only to place cards. They are not drawn on the map.
+PHASE_GAP = 160
 PHASE_PADDING = {"top": 100, "right": 120, "bottom": 120, "left": 80}
 SECTION_PADDING = {"top": 82, "right": 70, "bottom": 80, "left": 40}
 FIELDWORK_SECTION_GAP = 18
@@ -36,20 +41,16 @@ def node(
 
 
 def calculate_required_node_size(data: dict, node_type: str, current_width: float | None = None) -> dict[str, float]:
+    """Same sum as calculateRequiredNodeSize in frontend/src/flow/layoutAuditMap.ts. Keep both equal, or cards overlap."""
     min_width = AGENT_MIN_WIDTH if node_type == "agentNode" else NODE_WIDTH
     min_height = AGENT_MIN_HEIGHT if node_type == "agentNode" else NODE_HEIGHT
     width = max(float(current_width or min_width), min_width)
     title = str(data.get("title", ""))
-    description = str(data.get("description", ""))
-    chars_per_line = max(int((width - 36) / 7.2), 24)
-    title_lines = max(1, (len(title) + chars_per_line - 1) // chars_per_line)
-    description_lines = max(0, (len(description) + chars_per_line - 1) // chars_per_line)
-    meta_lines = 1
-    if data.get("severity") or data.get("testType") or data.get("itemStatus") or data.get("count") is not None:
-        meta_lines += 1
-    if node_type == "agentNode":
-        meta_lines += 2
-    height = 38 + title_lines * 23 + description_lines * 19 + meta_lines * 30 + 24
+    # An agent card shows its last error, not its prompt.
+    description = str(data.get("lastError") or "") if node_type == "agentNode" else str(data.get("description", ""))
+    title_lines = max(1, math.ceil(len(title) / int((width - 36) / 11)))
+    description_lines = math.ceil(len(description) / int((width - 36) / 8.4))
+    height = math.ceil((162 if node_type == "agentNode" else 78) + title_lines * 28 + description_lines * 25.1)
     return {"width": width, "height": max(float(height), min_height)}
 
 
@@ -62,16 +63,6 @@ def audit_node_position(planning_layout: PhaseLayout) -> dict[str, float]:
         "x": planning_layout.x - NODE_WIDTH - AUDIT_NODE_OUTSIDE_GAP,
         "y": planning_layout.y + AUDIT_NODE_TOP_OFFSET,
     }
-
-
-def move_legacy_audit_position_outside_planning(audit_id: str, planning_layout: PhaseLayout, map_state: MapState) -> None:
-    saved = map_state.nodePositions.get(audit_id)
-    if not saved:
-        return
-    x = saved.get("x", 0)
-    y = saved.get("y", 0)
-    if planning_layout.x <= x <= planning_layout.x + planning_layout.width and planning_layout.y <= y <= planning_layout.y + planning_layout.height:
-        map_state.nodePositions[audit_id] = audit_node_position(planning_layout)
 
 
 def apply_saved_position(node_item: FlowNode, map_state: MapState) -> FlowNode:
@@ -97,19 +88,6 @@ def apply_saved_dimensions(node_item: FlowNode, map_state: MapState) -> FlowNode
 
 def board_node(node_item: FlowNode, map_state: MapState) -> FlowNode:
     return apply_saved_dimensions(apply_saved_position(node_item, map_state), map_state)
-
-
-def phase_node(phase: str, layout: PhaseLayout, title: str, description: str) -> FlowNode:
-    return node(
-        f"phase-{phase}",
-        "phaseNode",
-        layout.x,
-        layout.y,
-        title,
-        description,
-        "Draft",
-        {"width": layout.width, "height": layout.height, "phase": phase},
-    )
 
 
 def fieldwork_section_defaults(fieldwork_layout: PhaseLayout) -> dict[str, PhaseLayout]:
@@ -153,9 +131,11 @@ def fieldwork_section_node(section: str, layout: PhaseLayout, title: str, descri
     return section_node
 
 
-def phase_for_node(node_item: FlowNode, layouts: dict[str, PhaseLayout]) -> str | None:
-    if node_item.type == "phaseNode":
-        return None
+def phase_for_agent(agent_type: str) -> str:
+    return {"finding_draft_agent": "fieldwork", "report_draft_agent": "reporting"}.get(agent_type, "planning")
+
+
+def phase_for_node(node_item: FlowNode) -> str | None:
     if node_item.type == "fieldworkSectionNode":
         return "fieldwork"
     if node_item.type == "auditNode":
@@ -167,12 +147,7 @@ def phase_for_node(node_item: FlowNode, layouts: dict[str, PhaseLayout]) -> str 
     if node_item.type == "reportNode":
         return "reporting"
     if node_item.type == "agentNode":
-        x = node_item.position["x"]
-        if x >= layouts["reporting"].x:
-            return "reporting"
-        if x >= layouts["fieldwork"].x:
-            return "fieldwork"
-        return "planning"
+        return phase_for_agent(str(node_item.data.get("agentType", "")))
     return None
 
 
@@ -242,8 +217,8 @@ def restack_artifact_sections(nodes: list[FlowNode], map_state: MapState, base_l
     return changed
 
 
-def expand_phase_to_fit_nodes(phase: str, nodes: list[FlowNode], layout: PhaseLayout, layouts: dict[str, PhaseLayout]) -> bool:
-    contained = [item for item in nodes if phase_for_node(item, layouts) == phase]
+def expand_phase_to_fit_nodes(phase: str, nodes: list[FlowNode], layout: PhaseLayout) -> bool:
+    contained = [item for item in nodes if phase_for_node(item) == phase]
     if not contained:
         return False
     max_x = max(item.position["x"] + float(item.width or NODE_WIDTH) for item in contained)
@@ -260,11 +235,11 @@ def expand_phase_to_fit_nodes(phase: str, nodes: list[FlowNode], layout: PhaseLa
     return changed
 
 
-def shift_phase_nodes(phase: str, delta_x: float, nodes: list[FlowNode], map_state: MapState, layouts: dict[str, PhaseLayout]) -> None:
+def shift_phase_nodes(phase: str, delta_x: float, nodes: list[FlowNode], map_state: MapState) -> None:
     if delta_x == 0:
         return
     for item in nodes:
-        if phase_for_node(item, layouts) == phase:
+        if phase_for_node(item) == phase:
             item.position["x"] += delta_x
             map_state.nodePositions[item.id] = item.position
 
@@ -281,14 +256,14 @@ def ensure_phase_spacing(nodes: list[FlowNode], map_state: MapState) -> bool:
     if fieldwork.x < needed_fieldwork_x:
         delta = needed_fieldwork_x - fieldwork.x
         fieldwork.x = needed_fieldwork_x
-        shift_phase_nodes("fieldwork", delta, nodes, map_state, layouts)
+        shift_phase_nodes("fieldwork", delta, nodes, map_state)
         changed = True
 
     needed_reporting_x = fieldwork.x + fieldwork.width + gap
     if reporting.x < needed_reporting_x:
         delta = needed_reporting_x - reporting.x
         reporting.x = needed_reporting_x
-        shift_phase_nodes("reporting", delta, nodes, map_state, layouts)
+        shift_phase_nodes("reporting", delta, nodes, map_state)
         changed = True
 
     return changed
@@ -321,7 +296,7 @@ def agent_auto_layout_position(agent_type: str, layouts: dict[str, PhaseLayout],
     same_column_index = index_by_column.get(column_key, 0)
     index_by_column[column_key] = same_column_index + 1
     stack_gap = max(vertical_gap, 24)
-    y = layout.y - AGENT_MIN_HEIGHT - 36 - same_column_index * (AGENT_MIN_HEIGHT + stack_gap)
+    y = layout.y - AGENT_ROW_HEIGHT - 36 - same_column_index * (AGENT_MIN_HEIGHT + stack_gap)
     return phase, x, y
 
 
@@ -337,7 +312,6 @@ class AuditMapService:
         min_width = max(config.card_width, NODE_WIDTH)
         horizontal_gap = max(config.horizontal_gap, min_width + 40)
         vertical_gap = max(config.vertical_gap, 0)
-        phase_gap = max(config.phase_gap, 0)
         left = PHASE_PADDING["left"]
         top = PHASE_PADDING["top"] + 40
 
@@ -398,7 +372,7 @@ class AuditMapService:
         planning_layout.width = max(test_x - planning_layout.x + min_width + PHASE_PADDING["right"], planning_layout.width)
         planning_layout.height = max(max_planning_bottom - planning_layout.y + PHASE_PADDING["bottom"], planning_layout.height)
 
-        fieldwork_layout.x = planning_layout.x + planning_layout.width + phase_gap
+        fieldwork_layout.x = planning_layout.x + planning_layout.width + PHASE_GAP
         fieldwork_sections = anchored_fieldwork_section_layouts(fieldwork_layout, map_state)
         issues_layout = fieldwork_sections["issues"]
         report_x_base = fieldwork_layout.x + left
@@ -438,7 +412,7 @@ class AuditMapService:
             fieldwork_layout.height,
         )
 
-        reporting_layout.x = fieldwork_layout.x + fieldwork_layout.width + phase_gap
+        reporting_layout.x = fieldwork_layout.x + fieldwork_layout.width + PHASE_GAP
         report_x = reporting_layout.x + left
         report_cursor = reporting_layout.y + top
         report_size = place("report-main", "reportNode", report_x, report_cursor, "Draft Report", report.executive_summary or "Generate reporting content from planning, fieldwork, and findings.")
@@ -462,7 +436,7 @@ class AuditMapService:
         agent_column_counts: dict[str, int] = {}
         for agent in map_state.agents:
             _agent_phase, agent_x, agent_y = agent_auto_layout_position(agent.type, layouts, agent_columns, agent_column_counts, vertical_gap)
-            place(agent.id, "agentNode", agent_x, agent_y, agent.title, agent.prompt, {"agentType": agent.type})
+            place(agent.id, "agentNode", agent_x, agent_y, agent.title, agent.prompt, {"agentType": agent.type, "lastError": agent.last_error})
             agent.position = map_state.nodePositions[agent.id]
 
         for section, layout in fieldwork_sections.items():
@@ -487,12 +461,8 @@ class AuditMapService:
         reporting_layout = layouts["reporting"]
         fieldwork_sections = anchored_fieldwork_section_layouts(fieldwork_layout, map_state)
         issues_section = fieldwork_sections["issues"]
-        move_legacy_audit_position_outside_planning(audit.id, planning_layout, map_state)
 
         nodes: list[FlowNode] = [
-            phase_node("planning", planning_layout, "PLANNING", "Workstreams, objectives, risks, tests"),
-            phase_node("fieldwork", fieldwork_layout, "FIELDWORK", "Fieldwork items and issues"),
-            phase_node("reporting", reporting_layout, "REPORTING", "Executive summary and report"),
             fieldwork_section_node("issues", issues_section, "Issues", "Findings, recommendations, and actions", map_state),
             board_node(
                 node(
@@ -593,23 +563,16 @@ class AuditMapService:
         changed = expand_artifact_sections(nodes, map_state, FIELDWORK_ARTIFACT_SECTIONS) or changed
         changed = restack_artifact_sections(nodes, map_state, fieldwork_layout, FIELDWORK_ARTIFACT_SECTIONS) or changed
         for phase_key, layout in layouts.items():
-            changed = expand_phase_to_fit_nodes(phase_key, nodes, layout, layouts) or changed
+            changed = expand_phase_to_fit_nodes(phase_key, nodes, layout) or changed
         changed = ensure_phase_spacing(nodes, map_state) or changed
         if changed:
             expand_artifact_sections(nodes, map_state, FIELDWORK_ARTIFACT_SECTIONS)
             restack_artifact_sections(nodes, map_state, fieldwork_layout, FIELDWORK_ARTIFACT_SECTIONS)
             for phase_key, layout in layouts.items():
-                expand_phase_to_fit_nodes(phase_key, nodes, layout, layouts)
+                expand_phase_to_fit_nodes(phase_key, nodes, layout)
         dimensions_changed = original_dimensions != map_state.nodeDimensions
         if changed or dimensions_changed:
             project_store.save_map_state(project_id, map_state)
-        for phase_id, layout in [("phase-planning", planning_layout), ("phase-fieldwork", fieldwork_layout), ("phase-reporting", reporting_layout)]:
-            for phase in nodes:
-                if phase.id == phase_id:
-                    phase.position["x"] = layout.x
-                    phase.position["y"] = layout.y
-                    phase.data["width"] = layout.width
-                    phase.data["height"] = layout.height
         for section in nodes:
             if section.type == "fieldworkSectionNode":
                 saved_position = map_state.nodePositions.get(section.id)

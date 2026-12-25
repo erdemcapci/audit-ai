@@ -344,7 +344,6 @@ class MapState(BaseModel):
 
 
 class MapStateUpdate(BaseModel):
-    phaseLayouts: dict[str, PhaseLayout] | None = None
     nodePositions: dict[str, dict[str, float]] | None = None
     nodeDimensions: dict[str, dict[str, float]] | None = None
     edges: list[FlowEdge] | None = None
@@ -412,7 +411,6 @@ class AutoLayoutRequest(BaseModel):
     horizontal_gap: float = 620
     vertical_gap: float = 50
     card_width: float = 560
-    phase_gap: float = 160
 
 
 class MessageResponse(BaseModel):

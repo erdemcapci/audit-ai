@@ -13,27 +13,6 @@ from app.store.project_store import project_store
 router = APIRouter(prefix="/api/projects/{project_id}/planning", tags=["planning"])
 
 
-@router.post("/generate-objectives", response_model=PlanningState)
-async def generate_objectives(project_id: str, request: Request) -> PlanningState:
-    ensure_project_write_allowed(request, project_id)
-    ensure_agent_execution_allowed(request)
-    return await planning_service.generate_objectives(project_id)
-
-
-@router.post("/generate-risks", response_model=PlanningState)
-async def generate_risks(project_id: str, request: Request) -> PlanningState:
-    ensure_project_write_allowed(request, project_id)
-    ensure_agent_execution_allowed(request)
-    return await planning_service.generate_risks(project_id)
-
-
-@router.post("/generate-tests", response_model=PlanningState)
-async def generate_tests(project_id: str, request: Request) -> PlanningState:
-    ensure_project_write_allowed(request, project_id)
-    ensure_agent_execution_allowed(request)
-    return await planning_service.generate_tests(project_id)
-
-
 @router.post("/approve", response_model=PlanningState)
 def approve(request: Request, project_id: str) -> PlanningState:
     ensure_project_write_allowed(request, project_id)

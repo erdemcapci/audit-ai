@@ -1,6 +1,10 @@
 from pydantic import BaseModel
 
 
+# Reasoning models can need several minutes for a long answer, such as a full coverage assessment.
+REQUEST_TIMEOUT_SECONDS = 600
+
+
 class LLMResponse(BaseModel):
     content: str
     provider: str

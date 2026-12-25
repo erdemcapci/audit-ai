@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from app.features.data_analytics import tables
 from app.features.data_analytics.models import (
     Approve, AssessCreate, AssessmentView, AskAi, ChangeDecision, Handoff, HandoffCreate, ItemCreate, ItemUpdate, LibraryTable,
-    Reassess, StatusUpdate, TableVersion,
+    LinksUpdate, StatusUpdate, TableVersion, Versioned,
 )
 from app.features.data_analytics.service import Conflict, data_analytics_service
 from app.runtime import actor_id_for_request, ensure_agent_execution_allowed, ensure_project_write_allowed, source_upload_restricted
@@ -76,11 +76,10 @@ async def assess(request: Request, project_id: str, body: AssessCreate) -> Asses
     return await _guard_ai(lambda: service.assess(project_id, body, actor_id_for_request(request)))
 
 
-@router.post("/assessment/reassess", response_model=AssessmentView)
-async def reassess(request: Request, project_id: str, body: Reassess) -> AssessmentView:
+@router.post("/assessment/previous", response_model=AssessmentView)
+def go_back(request: Request, project_id: str, body: Versioned) -> AssessmentView:
     ensure_project_write_allowed(request, project_id)
-    ensure_agent_execution_allowed(request)
-    return await _guard_ai(lambda: service.reassess(project_id, body, actor_id_for_request(request)))
+    return _guard(lambda: service.go_back(project_id, body.version))
 
 
 @router.post("/assessment/ask", response_model=AssessmentView)
@@ -114,6 +113,19 @@ def retire_item(request: Request, project_id: str, item_id: str, version: int) -
     return _guard(lambda: service.retire_item(project_id, item_id, version))
 
 
+@router.post("/assessment/undo", response_model=AssessmentView)
+def undo_removal(request: Request, project_id: str, body: Versioned) -> AssessmentView:
+    ensure_project_write_allowed(request, project_id)
+    return _guard(lambda: service.undo_removal(project_id, body.version))
+
+
+@router.put("/assessment/links", response_model=AssessmentView)
+def set_links(request: Request, project_id: str, body: LinksUpdate) -> AssessmentView:
+    """Replaces the links the auditor named; links found in the values are not touched."""
+    ensure_project_write_allowed(request, project_id)
+    return _guard(lambda: service.set_links(project_id, body))
+
+
 @router.put("/assessment/items/{item_id}/status", response_model=AssessmentView)
 def set_status(request: Request, project_id: str, item_id: str, body: StatusUpdate) -> AssessmentView:
     ensure_project_write_allowed(request, project_id)
@@ -123,7 +135,7 @@ def set_status(request: Request, project_id: str, item_id: str, body: StatusUpda
 @router.post("/assessment/approve", response_model=AssessmentView)
 def approve(request: Request, project_id: str, body: Approve) -> AssessmentView:
     ensure_project_write_allowed(request, project_id)
-    return _guard(lambda: service.approve(project_id, body.test_ids, body.version))
+    return _guard(lambda: service.approve(project_id, body.test_ids, body.version, body.approved))
 
 
 @router.post("/assessment/handoffs", response_model=AssessmentView)
@@ -135,9 +147,3 @@ def handoff(request: Request, project_id: str, body: HandoffCreate) -> Assessmen
 @router.get("/handoffs", response_model=list[Handoff])
 def list_handoffs(project_id: str) -> list[Handoff]:
     return service.handoffs(project_id)
-
-
-@router.get("/archive")
-def list_archive(project_id: str) -> list[dict]:
-    return service.archived(project_id)
-

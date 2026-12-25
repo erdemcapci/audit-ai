@@ -5,16 +5,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Kind = Literal["scope", "requirement", "analytic", "procedure", "action"]
+Kind = Literal["scope", "requirement", "analytic", "action"]
 Relevance = Literal["analytics", "not_analytics", ""]
 Feasibility = Literal["feasible", "partial", "blocked", "uncertain", ""]
-ProcedureType = Literal["manual", "follow_up", ""]
-ActionType = Literal["add_columns", "extend_period", "new_table", "clarify_rule", "question", "document", "interview", "inspection", ""]
+ActionType = Literal["add_columns", "extend_period", "new_table", "clarify_rule", "question", ""]
 RequestStatus = Literal["pending", "resolved", "not_needed", ""]
 Priority = Literal["high", "medium", "low", ""]
 
 FEASIBILITY = ("feasible", "partial", "blocked", "uncertain")
-ACTION_TYPES = ("add_columns", "extend_period", "new_table", "clarify_rule", "question", "document", "interview", "inspection")
+ACTION_TYPES = ("add_columns", "extend_period", "new_table", "clarify_rule", "question")
 DATA_ACTIONS = ("add_columns", "extend_period", "new_table", "clarify_rule")
 
 
@@ -51,6 +50,17 @@ class ColumnRef(BaseModel):
     column: str
 
 
+class TableLink(BaseModel):
+    """Two columns that hold the same identifiers, or two extracts with the same columns."""
+
+    left: ColumnRef
+    right: ColumnRef
+    kind: Literal["key", "same_columns"] = "key"
+    match_percent: float = 0  # of the identifiers on the side that matches best
+    ignore_zeros: bool = False  # the values only match without their leading zeros
+    source: Literal["found", "auditor"] = "found"
+
+
 class ItemContent(BaseModel):
     """Everything an auditor or the AI can change. Fields that do not apply to a kind stay empty."""
 
@@ -67,15 +77,11 @@ class ItemContent(BaseModel):
     missing: list[str] = Field(default_factory=list)
     evidence: str = ""
     priority: Priority = ""
-    # procedure
-    procedure_type: ProcedureType = ""
-    after_id: str = ""
     # action
     action_type: ActionType = ""
     for_ids: list[str] = Field(default_factory=list)
     fields: str = ""
     period: str = ""
-    conditional: bool = False
 
 
 class ItemRevision(BaseModel):
@@ -84,6 +90,7 @@ class ItemRevision(BaseModel):
     source: Literal["ai", "auditor"]
     reason: str = ""
     at: str
+    model: str = ""  # the AI model that wrote it; empty for the auditor
     content: ItemContent
 
 
@@ -109,6 +116,7 @@ class Change(BaseModel):
     base_revision: int = 0
     content: ItemContent | None = None
     reason: str = ""
+    model: str = ""
 
 
 class Event(BaseModel):
@@ -122,11 +130,16 @@ class Assessment(BaseModel):
     created_at: str
     updated_at: str
     version: int = 1
-    plan_fingerprint: str = ""
+    plan_fingerprint: str = ""  # of all tests, in assessments saved before test_fingerprints
+    test_fingerprints: dict[str, str] = Field(default_factory=dict)  # the plan text each test was assessed with
+    previous_id: str = ""  # the run this one replaced, in the archive
+    new_data_ids: list[str] = Field(default_factory=list)  # tests kept as approved while tables were added
     table_ids: list[str] = Field(default_factory=list)
     test_ids: list[str] = Field(default_factory=list)
     context: str = ""
+    auditor_links: list[TableLink] = Field(default_factory=list)
     items: list[Item] = Field(default_factory=list)
+    undo: list[Item] = Field(default_factory=list)  # items as they were before the last removal; empty after any other change
     pending: list[Change] = Field(default_factory=list)
     pending_source: str = ""
     pending_summary: str = ""
@@ -134,6 +147,8 @@ class Assessment(BaseModel):
     model: str = ""
     demo: bool = False
     summary: str = ""
+    extras: list[ItemContent] = Field(default_factory=list)  # checks the data allows that fit no test of the plan
+    table_notes: dict[str, str] = Field(default_factory=dict)  # table -> why the AI used it in no check
     events: list[Event] = Field(default_factory=list)
 
 
@@ -150,6 +165,7 @@ class Handoff(BaseModel):
     requirements: list[str] = Field(default_factory=list)
     tables: list[dict[str, str]] = Field(default_factory=list)
     columns: list[ColumnRef] = Field(default_factory=list)
+    links: list[TableLink] = Field(default_factory=list)
     created_at: str
 
 
@@ -163,7 +179,7 @@ class PlanTestView(BaseModel):
 
 class RequirementSupport(BaseModel):
     requirement_id: str
-    support: Literal["data", "partial", "manual", "gap"]
+    support: Literal["data", "partial", "gap"]
 
 
 class TestCoverage(BaseModel):
@@ -172,7 +188,6 @@ class TestCoverage(BaseModel):
     requirements: list[RequirementSupport] = Field(default_factory=list)
     supported: int = 0
     partial: int = 0
-    manual: int = 0
     gaps: int = 0
     total: int = 0
     approved: bool = False
@@ -199,10 +214,14 @@ class AssessmentView(Assessment):
     tests: list[PlanTestView] = Field(default_factory=list)
     coverage: list[TestCoverage] = Field(default_factory=list)
     totals: Totals = Field(default_factory=Totals)
-    stale: bool = False
+    stale_ids: list[str] = Field(default_factory=list)  # tests whose plan text changed since they were assessed
     affected_ids: list[str] = Field(default_factory=list)
+    table_links: list[TableLink] = Field(default_factory=list)  # found and named by the auditor
+    item_links: dict[str, list[TableLink]] = Field(default_factory=dict)  # analytic -> how its tables are joined
+    unlinked_ids: list[str] = Field(default_factory=list)  # marked feasible although their tables cannot be joined
+    columns_left_out: dict[str, int] = Field(default_factory=dict)  # table -> columns the AI did not see
     handed_off: dict[str, int] = Field(default_factory=dict)
-    archived: int = 0
+    unused: dict[str, str] = Field(default_factory=dict)  # selected tables that serve no check, with the reason if known
 
 
 # Request bodies
@@ -213,13 +232,18 @@ class Versioned(BaseModel):
 
 class AssessCreate(BaseModel):
     table_ids: list[str] = Field(min_length=1, max_length=10)
-    test_ids: list[str] = Field(default_factory=list, max_length=200)  # empty: every test of the plan
+    test_ids: list[str] = Field(default_factory=list, max_length=200)  # empty: every test of the plan that is not approved
     context: str = Field(default="", max_length=2000)
-    fresh: bool = False
+    version: int | None = None  # the assessment on screen; needed to run again
 
 
-class Reassess(Versioned):
-    table_ids: list[str] = Field(min_length=1, max_length=10)
+class LinkInput(BaseModel):
+    left: ColumnRef
+    right: ColumnRef
+
+
+class LinksUpdate(Versioned):
+    links: list[LinkInput] = Field(default_factory=list, max_length=30)
 
 
 class AskAi(Versioned):
@@ -244,6 +268,7 @@ class ItemUpdate(Versioned):
 
 class Approve(Versioned):
     test_ids: list[str] = Field(min_length=1)
+    approved: bool = True
 
 
 class StatusUpdate(Versioned):

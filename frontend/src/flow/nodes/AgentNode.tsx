@@ -9,7 +9,7 @@ export function AgentNode({ id, data, selected }: { id: string; data: FlowNodeDa
       <NodeResizer
         isVisible={selected}
         minWidth={560}
-        minHeight={160}
+        minHeight={190}
         handleClassName="card-resize-handle"
         lineClassName="card-resize-line"
         onResizeEnd={(_, params) => data.onNodeResize?.(id, { width: params.width, height: params.height })}

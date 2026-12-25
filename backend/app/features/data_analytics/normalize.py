@@ -7,11 +7,12 @@ import uuid
 from typing import Any
 
 from app.features.data_analytics.inputs import Context, item_payload
+from app.features.data_analytics.links import KEY_GAP, key_gaps, key_request, with_links
 from app.features.data_analytics.models import ACTION_TYPES, FEASIBILITY, Change, ColumnRef, Item, ItemContent, ItemRevision
 from app.time_utils import utc_now
 
-KINDS = ("scope", "requirement", "analytic", "procedure", "action")
-ID_PREFIX = {"scope": "sc", "requirement": "rq", "analytic": "an", "procedure": "pr", "action": "ac"}
+KINDS = ("scope", "requirement", "analytic", "action")
+ID_PREFIX = {"scope": "sc", "requirement": "rq", "analytic": "an", "action": "ac"}
 MAX_TEXT = 600
 MAX_REQUIREMENTS_PER_TEST = 6
 MAX_PER_KIND = 40
@@ -71,6 +72,24 @@ class Resolver:
         return next((kind for i, kind in self.refs.values() if i == item_id), "")
 
 
+TEXTS = {"title", "text", "intent", "evidence", "rationale", "reason", "note", "fields", "period", "missing", "summary", "unused"}
+
+
+def named(value: Any, ctx: Context, prose: bool = False) -> Any:
+    """The answer with table names instead of D1, D2 in every text: people read them, and requests go to people outside."""
+    if isinstance(value, dict):
+        return {k: named(v, ctx, k in TEXTS) for k, v in value.items()}
+    if isinstance(value, list):
+        return [named(v, ctx, prose) for v in value]
+    if prose and isinstance(value, str):
+        return re.sub(r"\bD\d+\b", lambda m: ctx.tables[m[0]].name if m[0] in ctx.tables else m[0], value)
+    return value
+
+
+def _by_id(ctx: Context) -> dict:
+    return {t.id: t for t in ctx.tables.values()}
+
+
 def _unique(values) -> list:
     return list(dict.fromkeys(values))
 
@@ -105,7 +124,7 @@ def _unique_refs(columns: list[ColumnRef]) -> list[ColumnRef]:
 
 
 def content(kind: str, raw: dict[str, Any], r: Resolver, tests_of: dict[str, list[str]]) -> ItemContent | None:
-    """One item of the answer, checked. Returns None when it cannot be linked to an audit test."""
+    """One item of the answer, checked. Returns None when it cannot be linked to an audit test; only an analytic may stand alone."""
     if kind == "scope":
         test = r.test(raw.get("test"))
         relevance = raw.get("relevance")
@@ -128,43 +147,42 @@ def content(kind: str, raw: dict[str, Any], r: Resolver, tests_of: dict[str, lis
         status = raw.get("status") if raw.get("status") in FEASIBILITY else "uncertain"
         if status == "feasible" and missing:
             status = "partial"  # a check that still needs fields is not fully possible
+        if status == "partial" and columns and not missing:
+            status = "feasible"  # nothing is missing, so nothing keeps it from running
         if status == "feasible" and not columns:
             status = "uncertain"
         priority = raw.get("priority") if raw.get("priority") in ("high", "medium", "low") else "medium"
         result = ItemContent(test_ids=_unique(tests), title=title, text=clip(raw.get("intent")), requirement_ids=requirements,
                              columns=columns, missing=_unique(missing), status=status, evidence=clip(raw.get("evidence")),
                              rationale=clip(raw.get("rationale")), priority=priority)
-    elif kind == "procedure":
-        after = (r.items(raw.get("after"), "analytic") or [""])[0]
-        kind_type = "follow_up" if raw.get("type") == "follow_up" else "manual"
-        tests += tests_of.get(after, [])
-        result = ItemContent(test_ids=_unique(tests), title=title, text=clip(raw.get("description")), requirement_ids=requirements,
-                             procedure_type=kind_type, after_id=after if kind_type == "follow_up" else "", rationale=clip(raw.get("rationale")))
+        result = with_links(result, _by_id(r.ctx), r.ctx.links)
     else:
-        serves = r.items(raw.get("for"), "analytic", "procedure")
+        serves = r.items(raw.get("for"), "analytic")
         tests += [t for s in serves for t in tests_of.get(s, [])]
         action_type = raw.get("type") if raw.get("type") in ACTION_TYPES else "question"
         result = ItemContent(test_ids=_unique(tests), title=title, action_type=action_type, fields=clip(raw.get("fields"), 400),
                              period=clip(raw.get("period"), 200), rationale=clip(raw.get("reason") or raw.get("rationale")),
-                             for_ids=serves, conditional=bool(raw.get("conditional")))
-    return result if result.test_ids else None
+                             for_ids=serves)
+    return result if result.test_ids or kind == "analytic" else None
 
 
-def make_item(item_id: str, kind: str, body: ItemContent, source: str, reason: str = "") -> Item:
+def make_item(item_id: str, kind: str, body: ItemContent, source: str, reason: str = "", model: str = "") -> Item:
     now = utc_now()
     return Item(id=item_id, kind=kind, source=source, request_status="pending" if kind == "action" else "",
-                history=[ItemRevision(revision=1, op="ADD", source=source, reason=reason, at=now, content=body)], **body.model_dump())
+                history=[ItemRevision(revision=1, op="ADD", source=source, reason=reason, at=now, model=model, content=body)], **body.model_dump())
 
 
 def _tests_of(items: list[Item]) -> dict[str, list[str]]:
     return {item.id: item.test_ids for item in items}
 
 
-SECTIONS = (("tests", "scope"), ("requirements", "requirement"), ("analytics", "analytic"), ("procedures", "procedure"), ("actions", "action"))
+SECTIONS = (("tests", "scope"), ("requirements", "requirement"), ("analytics", "analytic"), ("actions", "action"))
 
 
-def assessment(data: dict[str, Any], ctx: Context) -> tuple[str, list[Item]]:
-    """A first assessment: every item is new and waits for approval."""
+def assessment(data: dict[str, Any], ctx: Context) -> tuple[str, list[Item], list[ItemContent], dict[str, str]]:
+    """A first assessment: every item is new and waits for approval. Returns (summary, items, checks that fit no test,
+    why a table is not used)."""
+    data = named(data, ctx)
     r = Resolver(ctx)
     planned: list[tuple[str, str, dict]] = []
     for section, kind in SECTIONS:
@@ -172,11 +190,16 @@ def assessment(data: dict[str, Any], ctx: Context) -> tuple[str, list[Item]]:
         for entry in entries:
             planned.append((r.add(str(entry.get("ref") or ""), kind), kind, entry))
     items: list[Item] = []
+    extras: list[ItemContent] = []
     per_test: dict[str, int] = {}
     scoped: set[str] = set()
     for item_id, kind, entry in planned:
         body = content(kind, entry, r, _tests_of(items))
         if not body:
+            continue
+        if not body.test_ids:
+            if body.status == "feasible":
+                extras.append(body)
             continue
         if kind == "scope":
             if body.test_ids[0] in scoped:
@@ -187,7 +210,70 @@ def assessment(data: dict[str, Any], ctx: Context) -> tuple[str, list[Item]]:
             if per_test[body.test_ids[0]] > MAX_REQUIREMENTS_PER_TEST:
                 continue
         items.append(make_item(item_id, kind, body, "ai"))
-    return clip(data.get("summary"), 800), clean_links(items)
+    for gap, bodies in waiting_for_keys({i.id: i for i in items if i.kind == "analytic"}).items():
+        items.append(make_item(new_id("action"), "action", key_request(gap, bodies), "ai"))
+    notes = {ctx.tables[ref].id: clip(entry.get("unused"), 300) for entry in _list(data.get("tables")) if isinstance(entry, dict)
+             and (ref := str(entry.get("table") or "").strip()) in ctx.tables and entry.get("unused")}
+    return clip(data.get("summary"), 800), clean_links(items), extras, notes
+
+
+def waiting_for_keys(analytics: dict[str, ItemContent]) -> dict[str, dict[str, ItemContent]]:
+    """Missing key -> the checks that need it."""
+    result: dict[str, dict[str, ItemContent]] = {}
+    for item_id, body in analytics.items():
+        for gap in key_gaps(body):
+            result.setdefault(gap, {})[item_id] = body
+    return result
+
+
+def _key_changes(current: dict[str, Item], proposed: list[Change]) -> list[Change]:
+    """Requests for keys follow the checks: one per missing key, removed when no check needs it any more."""
+    touched = {c.item_id: c for c in proposed}
+    extra: list[Change] = []
+
+    def change(op: str, kind: str, item_id: str, body: ItemContent | None, reason: str) -> None:
+        base = current[item_id].revision if item_id in current else 0
+        extra.append(Change(id=uuid.uuid4().hex[:12], op=op, kind=kind, item_id=item_id, base_revision=base, content=body, reason=reason))
+
+    after = {c.item_id: c.content for c in proposed if c.kind == "analytic" and c.content}
+    for item in current.values():
+        if item.kind != "analytic" or item.id in touched:
+            continue
+        after[item.id] = item
+    waiting = waiting_for_keys(after)
+    known = {i.title: i for i in current.values() if i.kind == "action"}
+    added = {c.content.title for c in proposed if c.kind == "action" and c.content}
+    for gap, bodies in waiting.items():
+        if gap not in known and gap not in added:
+            change("ADD", "action", new_id("action"), key_request(gap, bodies), "Needed to use the tables together.")
+    for title, item in known.items():
+        if title.startswith(KEY_GAP) and title not in waiting and item.id not in touched:
+            change("RETIRE", "action", item.id, None, "No check waits for this key any more.")
+    return extra
+
+
+def carry_over(items: list[Item], keep: set[str]) -> list[Item]:
+    """The items of the tests that stay as they are, without their links to the tests that run again."""
+    kept = [i.model_copy(deep=True, update={"test_ids": [t for t in i.test_ids if t in keep]}) for i in items if not i.retired]
+    return clean_links([i for i in kept if i.test_ids])
+
+
+def merge(kept: list[Item], new: list[Item]) -> list[Item]:
+    """Adds a new run to the items that stay. The same check or request in both stays one item, now used by more tests."""
+    def key(i: Item) -> tuple:
+        return (i.kind, i.title.lower(), i.status, i.fields, tuple(sorted(i.missing)), tuple(sorted((c.table, c.column) for c in i.columns)))
+
+    known = {key(i): i for i in kept if i.kind in ("analytic", "action")}
+    same = {i.id: known[key(i)] for i in new if key(i) in known}
+    swap = lambda ids: _unique(same[x].id if x in same else x for x in ids)
+    for item in new:
+        item.requirement_ids, item.for_ids = swap(item.requirement_ids), swap(item.for_ids)
+        if item.id in same:
+            target = same[item.id]
+            target.test_ids = _unique(target.test_ids + item.test_ids)
+            target.requirement_ids = _unique(target.requirement_ids + item.requirement_ids)
+            target.for_ids = _unique(target.for_ids + item.for_ids)
+    return kept + [i for i in new if i.id not in same]
 
 
 def clean_links(items: list[Item]) -> list[Item]:
@@ -196,14 +282,13 @@ def clean_links(items: list[Item]) -> list[Item]:
     for item in items:
         item.requirement_ids = [x for x in item.requirement_ids if x in ids]
         item.for_ids = [x for x in item.for_ids if x in ids]
-        if item.after_id and item.after_id not in ids:
-            item.after_id = ""
     return items
 
 
-def changes(data: dict[str, Any], ctx: Context, items: list[Item], only_test: str | None = None) -> tuple[str, list[Change], int]:
+def changes(data: dict[str, Any], ctx: Context, items: list[Item], only_test: str) -> tuple[str, list[Change], int]:
     """A change proposal against the current items. Returns (summary, changes, number rejected).
     UPDATE and RETIRE must name an existing item of the same kind; nothing is replaced wholesale."""
+    data = named(data, ctx)
     r = Resolver(ctx)
     current = {i.id: i for i in items if not i.retired}
     raw_changes = [c for c in _list(data.get("changes")) if isinstance(c, dict)][:MAX_CHANGES]
@@ -238,13 +323,13 @@ def changes(data: dict[str, Any], ctx: Context, items: list[Item], only_test: st
         kind, reason = change["kind"], clip(change.get("reason"), 300)
         if op == "RETIRE":
             target = current[item_id]
-            if only_test and only_test not in target.test_ids:
+            if only_test not in target.test_ids:
                 rejected += 1
                 continue
             result.append(Change(id=uuid.uuid4().hex[:12], op=op, kind=kind, item_id=item_id, base_revision=target.revision, reason=reason))
             continue
         body = content(kind, change["item"], r, tests_of)
-        if not body or (only_test and only_test not in body.test_ids):
+        if not body or only_test not in body.test_ids:
             rejected += 1
             continue
         if op == "ADD":
@@ -257,4 +342,5 @@ def changes(data: dict[str, Any], ctx: Context, items: list[Item], only_test: st
             if body == ItemContent(**target.model_dump(include=set(ItemContent.model_fields))):
                 continue  # no change: KEEP
             result.append(Change(id=uuid.uuid4().hex[:12], op=op, kind=kind, item_id=item_id, base_revision=target.revision, content=body, reason=reason))
+    result += _key_changes(current, result)
     return clip(data.get("summary"), 800), result, rejected

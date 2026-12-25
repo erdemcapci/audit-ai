@@ -21,7 +21,7 @@ export function DataAnalyticsScreen({ projectId, runtime, locked }: { projectId:
       <div className="screen-header">
         <div>
           <h2>Data Analytics</h2>
-          <p className="muted">What your data lets you test now, what remains, and what you need to ask for.</p>
+          <p className="muted">What you can test with your data, and what you still need.</p>
         </div>
       </div>
       <div className="da-tabs" role="tablist">

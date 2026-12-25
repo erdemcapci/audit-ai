@@ -153,7 +153,6 @@ export type FlowNodeData = {
   agentExecutionEnabled?: boolean;
   agentExecutionMessage?: string;
   onRunAgent?: (agentId: string, inputNodeIds?: string[]) => void;
-  onPhaseResize?: (nodeId: string, dimensions: { width: number; height: number }) => void;
   onNodeResize?: (nodeId: string, dimensions: { width: number; height: number }) => void;
   isSelected?: boolean;
   rationale?: string;
@@ -187,13 +186,6 @@ export type FlowNodeData = {
 export type AuditMapResponse = {
   nodes: Array<{ id: string; type: string; position: { x: number; y: number }; width?: number; height?: number; data: FlowNodeData }>;
   edges: Array<{ id: string; source: string; target: string; type: string; animated: boolean; data?: Record<string, unknown> }>;
-};
-
-export type PhaseLayout = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 };
 
 export type AgentDefinition = {
@@ -279,7 +271,6 @@ export type AgentOutputCheckResponse = {
 };
 
 export type MapStateUpdate = {
-  phaseLayouts?: Record<string, PhaseLayout>;
   nodePositions?: Record<string, { x: number; y: number }>;
   nodeDimensions?: Record<string, { width: number; height: number }>;
   edges?: AuditMapResponse["edges"];
@@ -295,5 +286,4 @@ export type AutoLayoutConfig = {
   horizontal_gap: number;
   vertical_gap: number;
   card_width: number;
-  phase_gap: number;
 };

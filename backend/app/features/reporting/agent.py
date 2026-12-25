@@ -52,10 +52,11 @@ class ReportAgent:
             },
             indent=2,
         )
-        response = await get_llm_provider().generate(SYSTEM_PROMPT, REPORT_PROMPT.format(report_context=context))
+        # replace, not format: the prompt holds a JSON example with braces.
+        response = await get_llm_provider().generate(SYSTEM_PROMPT, REPORT_PROMPT.replace("{report_context}", context))
         data, warning = parse_or_warn(response.content)
         if not data:
             raise ValueError(warning)
-        report = ReportState(**data)
+        report = ReportState(**{key: value for key, value in data.items() if value is not None})
         report.draft_markdown = report_to_markdown(report)
         return report

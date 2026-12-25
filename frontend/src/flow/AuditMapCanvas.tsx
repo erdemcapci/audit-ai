@@ -21,7 +21,7 @@ import "@xyflow/react/dist/style.css";
 
 import { Button } from "../components/Button";
 import { LoadingState } from "../components/LoadingState";
-import type { AgentDefinition, AuditMapResponse, FlowNodeData, MapStateUpdate, PhaseLayout } from "../types";
+import type { AgentDefinition, AuditMapResponse, FlowNodeData, MapStateUpdate } from "../types";
 import { calculateRequiredNodeSize, layoutAuditMap } from "./layoutAuditMap";
 import { AgentNode } from "./nodes/AgentNode";
 import { AuditNode } from "./nodes/AuditNode";
@@ -29,7 +29,6 @@ import { FieldworkItemNode } from "./nodes/FieldworkItemNode";
 import { FieldworkSectionNode } from "./nodes/FieldworkSectionNode";
 import { FindingNode } from "./nodes/FindingNode";
 import { ObjectiveNode } from "./nodes/ObjectiveNode";
-import { PhaseNode } from "./nodes/PhaseNode";
 import { ReportNode } from "./nodes/ReportNode";
 import { RiskNode } from "./nodes/RiskNode";
 import { TestNode } from "./nodes/TestNode";
@@ -46,7 +45,6 @@ export type MapHierarchyFilters = {
 };
 
 const nodeTypes: NodeTypes = {
-  phaseNode: PhaseNode,
   auditNode: AuditNode,
   workstreamNode: WorkstreamNode,
   objectiveNode: ObjectiveNode,
@@ -83,13 +81,7 @@ function isHierarchyBridgeNode(nodeType: string): boolean {
   return ["auditNode", "workstreamNode", "objectiveNode", "riskNode", "testNode", "fieldworkItemNode", "findingNode", "reportNode"].includes(nodeType);
 }
 
-function phaseFromNode(node: Node<FlowNodeData>): string | null {
-  if (node.type !== "phaseNode") return null;
-  return node.id.replace("phase-", "");
-}
-
-function nodePhase(node: Node<FlowNodeData>, allNodes: Node<FlowNodeData>[]): PhaseFilter | null {
-  if (node.type === "phaseNode") return (node.data.phase as PhaseFilter) || null;
+function nodePhase(node: Node<FlowNodeData>): PhaseFilter | null {
   if (node.type === "fieldworkSectionNode") return node.data.phase === "planning" ? "planning" : "fieldwork";
   if (["auditNode", "workstreamNode", "objectiveNode", "riskNode", "testNode"].includes(node.type || "")) return "planning";
   if (["fieldworkItemNode", "findingNode"].includes(node.type || "")) return "fieldwork";
@@ -97,32 +89,15 @@ function nodePhase(node: Node<FlowNodeData>, allNodes: Node<FlowNodeData>[]): Ph
   if (node.type === "agentNode") {
     if (node.data.agentType === "finding_draft_agent") return "fieldwork";
     if (node.data.agentType === "report_draft_agent") return "reporting";
-    const phases = allNodes.filter((item) => item.type === "phaseNode");
-    const reporting = phases.find((item) => item.data.phase === "reporting");
-    const fieldwork = phases.find((item) => item.data.phase === "fieldwork");
-    if (reporting && node.position.x >= reporting.position.x) return "reporting";
-    if (fieldwork && node.position.x >= fieldwork.position.x) return "fieldwork";
     return "planning";
   }
   return null;
 }
 
 function toMapState(nodes: Node<FlowNodeData>[], edges: Edge[]): MapStateUpdate {
-  const phaseLayouts: Record<string, PhaseLayout> = {};
   const nodePositions: Record<string, { x: number; y: number }> = {};
   const nodeDimensions: Record<string, { width: number; height: number }> = {};
   nodes.forEach((node) => {
-    const phase = phaseFromNode(node);
-    if (phase) {
-      const style = node.style || {};
-      phaseLayouts[phase] = {
-        x: node.position.x,
-        y: node.position.y,
-        width: Number(node.data.width || style.width || node.width || 800),
-        height: Number(node.data.height || style.height || node.height || 900)
-      };
-      return;
-    }
     nodePositions[node.id] = node.position;
     const style = node.style || {};
     nodeDimensions[node.id] = {
@@ -131,7 +106,6 @@ function toMapState(nodes: Node<FlowNodeData>[], edges: Edge[]): MapStateUpdate 
     };
   });
   return {
-    phaseLayouts,
     nodePositions,
     nodeDimensions,
     edges: edges.map((edge) => ({
@@ -261,26 +235,6 @@ function InnerCanvas({
     []
   );
 
-  const handlePhaseResize = useCallback(
-    (nodeId: string, dimensions: { width: number; height: number }) => {
-      setNodes((currentNodes) => {
-        const nextNodes = currentNodes.map((node) =>
-          node.id === nodeId
-            ? {
-                ...node,
-                data: { ...node.data, width: dimensions.width, height: dimensions.height },
-                style: { ...node.style, width: dimensions.width, height: dimensions.height }
-              }
-            : node
-        );
-        setSaving(true);
-        void onSaveMapRef.current(toMapState(nextNodes, edgesRef.current)).finally(() => setSaving(false));
-        return nextNodes;
-      });
-    },
-    [setNodes]
-  );
-
   const handleNodeResize = useCallback(
     (nodeId: string, dimensions: { width: number; height: number }) => {
       setNodes((currentNodes) => {
@@ -308,7 +262,7 @@ function InnerCanvas({
     const nextNodes: Node<FlowNodeData>[] =
       laidOut?.nodes.map((node) => ({
         ...node,
-        height: node.type === "phaseNode" || node.type === "fieldworkSectionNode"
+        height: node.type === "fieldworkSectionNode"
           ? node.height
           : Math.max(node.height || node.data.height || 0, calculateRequiredNodeSize(node.data, node.width || node.data.width).height),
         data: {
@@ -316,20 +270,18 @@ function InnerCanvas({
           onRunAgent: (agentId: string, inputNodeIds?: string[]) => onRunAgentRef.current(agentId, inputNodeIds),
           agentExecutionEnabled,
           agentExecutionMessage,
-          onPhaseResize: handlePhaseResize,
           onNodeResize: handleNodeResize
         },
         style:
-          node.type === "phaseNode" || node.type === "fieldworkSectionNode"
+          node.type === "fieldworkSectionNode"
             ? { width: node.data.width || 800, height: node.data.height || 900 }
             : {
                 width: node.width || node.data.width || calculateRequiredNodeSize(node.data).width,
                 height: Math.max(node.height || node.data.height || 0, calculateRequiredNodeSize(node.data, node.width || node.data.width).height)
               },
-        zIndex: node.type === "phaseNode" ? 0 : node.type === "fieldworkSectionNode" ? 1 : 2,
+        zIndex: node.type === "fieldworkSectionNode" ? 1 : 2,
         draggable: true,
-        selectable: node.type !== "phaseNode",
-        dragHandle: node.type === "phaseNode" ? ".phase-zone-label" : node.type === "fieldworkSectionNode" ? ".fieldwork-section-label" : undefined
+        dragHandle: node.type === "fieldworkSectionNode" ? ".fieldwork-section-label" : undefined
       })) || [];
     const edgeOrdinals = new Map<string, number>();
     const nextEdges: Edge[] =
@@ -348,7 +300,7 @@ function InnerCanvas({
         nodes: single ? [{ id: single }] : group.length ? group.map((id) => ({ id })) : undefined,
         maxZoom: single || group.length ? 1 : undefined, minZoom: group.length ? 0.01 : undefined });
     });
-  }, [agentExecutionEnabled, agentExecutionMessage, handleNodeResize, handlePhaseResize, map, reactFlow, setEdges, setNodes]);
+  }, [agentExecutionEnabled, agentExecutionMessage, handleNodeResize, map, reactFlow, setEdges, setNodes]);
 
   const nodeTypeById = useMemo(() => new Map(nodes.map((node) => [node.id, node.type || ""])), [nodes]);
   const connected = useMemo(() => {
@@ -373,16 +325,15 @@ function InnerCanvas({
           onRunAgent: (agentId: string) => onRunAgentRef.current(agentId, edges.filter((edge) => edge.target === agentId).map((edge) => edge.source)),
           agentExecutionEnabled,
           agentExecutionMessage,
-          onPhaseResize: handlePhaseResize,
           onNodeResize: handleNodeResize,
           isSelected: node.id === selectedNodeId
         },
-        className: focusNodeIds.includes(node.id) ? "readiness-node-emphasis" : focusNodeIds.length && node.id !== selectedNodeId && !["phaseNode", "fieldworkSectionNode"].includes(node.type || "") ? "readiness-node-context" :
-          selectedNodeId && !["phaseNode", "fieldworkSectionNode"].includes(node.type || "") && node.id !== selectedNodeId && !connected.has(node.id)
+        className: focusNodeIds.includes(node.id) ? "readiness-node-emphasis" : focusNodeIds.length && node.id !== selectedNodeId && node.type !== "fieldworkSectionNode" ? "readiness-node-context" :
+          selectedNodeId && node.type !== "fieldworkSectionNode" && node.id !== selectedNodeId && !connected.has(node.id)
             ? "node-faded"
             : ""
       })),
-    [agentExecutionEnabled, agentExecutionMessage, connected, edges, handleNodeResize, handlePhaseResize, nodes, selectedNodeId, focusNodeIds]
+    [agentExecutionEnabled, agentExecutionMessage, connected, edges, handleNodeResize, nodes, selectedNodeId, focusNodeIds]
   );
   const hierarchyVisibleIds = useMemo(() => {
     const hasHierarchyFilter = Boolean(hierarchyFilters.nodeIds.length);
@@ -426,7 +377,7 @@ function InnerCanvas({
     const visible = expandAround(new Set(hierarchyFilters.nodeIds));
 
     decoratedNodes.forEach((node) => {
-      if (node.type === "phaseNode" || node.type === "fieldworkSectionNode" || node.type === "agentNode") {
+      if (node.type === "fieldworkSectionNode" || node.type === "agentNode") {
         visible.add(node.id);
       }
     });
@@ -439,7 +390,7 @@ function InnerCanvas({
       decoratedNodes.filter((node) => {
         if (hierarchyVisibleIds && !hierarchyVisibleIds.has(node.id)) return false;
         if (phaseFilter === "all") return true;
-        const phase = nodePhase(node, decoratedNodes);
+        const phase = nodePhase(node);
         return phaseFilter === "execution" ? phase === "fieldwork" || phase === "reporting" : phase === phaseFilter;
       }),
     [decoratedNodes, hierarchyFilters, hierarchyVisibleIds, phaseFilter]
@@ -460,7 +411,7 @@ function InnerCanvas({
   }, [connectorsVisible, edges, hierarchyVisibleIds, phaseFilter, selectedNodeId, visibleNodeIds]);
   const focusNodes = useMemo(() => {
     if (!hierarchyVisibleIds) return visibleNodes;
-    const filteredCards = visibleNodes.filter((node) => node.type !== "phaseNode" && node.type !== "fieldworkSectionNode");
+    const filteredCards = visibleNodes.filter((node) => node.type !== "fieldworkSectionNode");
     return filteredCards.length ? filteredCards : visibleNodes;
   }, [hierarchyVisibleIds, visibleNodes]);
   const hierarchyFilterKey = useMemo(
@@ -558,12 +509,7 @@ function InnerCanvas({
             onSelectNode(null);
           }
         }}
-        onNodeClick={(event, node) => {
-          const target = event.target instanceof Element ? event.target : null;
-          if (node.type === "phaseNode" && !target?.closest(".phase-zone-label") && !target?.closest(".react-flow__resize-control")) {
-            onSelectNode(null);
-            return;
-          }
+        onNodeClick={(_, node) => {
           onSelectNode(node as Node<FlowNodeData>);
         }}
         onPaneClick={() => onSelectNode(null)}

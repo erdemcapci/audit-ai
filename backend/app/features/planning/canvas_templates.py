@@ -84,7 +84,12 @@ def risk_templates(index: int, objective: Objective, existing_titles: list[str])
 
 
 def test_catalog(risk: Risk, allowed_types: list[str]) -> list[tuple[str, str, str, str]]:
-    return [
+    if "Design and Operation" in allowed_types:
+        first = [("Test control design and operation", "Design and Operation", "Policy, workflow settings, completed transactions and approval trail.", "Confirm that the control is set up to mitigate the risk and operated consistently.")]
+        allowed_types = [t for t in allowed_types if t != "Design and Operation"]
+    else:
+        first = []
+    return first + [
         ("Evaluate control design", allowed_types[0] if allowed_types else "Test of Design", "Policy, control description, workflow design, RACI, and approval matrix.", "Confirm whether the control is designed to mitigate the risk."),
         ("Test operating evidence", allowed_types[1 % len(allowed_types)] if allowed_types else "Detailed Test", "Completed transactions, approval trail, review evidence, and exception logs.", "Validate whether the control operated consistently for selected items."),
         ("Inspect exception handling", "Detailed Test", "Exception register, escalation evidence, remediation actions, and management review records.", "Assess whether exceptions are identified, escalated, and resolved."),

@@ -14,26 +14,6 @@ type Draft = Record<string, string>;
 
 const agentPreviewFields = new Set(["title", "prompt"]);
 
-const phaseDimensionOptions: Record<string, Array<{ value: string; label: string; warning: string }>> = {
-  planning: [
-    { value: "testNode", label: "Tests", warning: "Delete all test cards in Planning." },
-    { value: "riskNode", label: "Risks and tests", warning: "Delete all risk cards and their tests in Planning." },
-    { value: "objectiveNode", label: "Objectives, risks, and tests", warning: "Delete all objective cards and everything under them in Planning." },
-    { value: "workstreamNode", label: "Workstreams and all planning cards", warning: "Delete all workstreams, objectives, risks, and tests." },
-    { value: "agentNode", label: "Agent cards", warning: "Delete all agent cards currently in Planning." }
-  ],
-  fieldwork: [
-    { value: "fieldworkItemNode", label: "Fieldwork items", warning: "Delete all fieldwork item cards." },
-    { value: "findingNode", label: "Findings", warning: "Delete all finding cards." },
-    { value: "fieldwork_all", label: "All fieldwork cards", warning: "Delete fieldwork items and findings." },
-    { value: "agentNode", label: "Agent cards", warning: "Delete all agent cards currently in Fieldwork." }
-  ],
-  reporting: [
-    { value: "reportNode", label: "Report cards", warning: "Clear report card content." },
-    { value: "agentNode", label: "Agent cards", warning: "Delete all agent cards currently in Reporting." }
-  ]
-};
-
 const fieldMap: Record<string, Array<{ key: string; label: string; kind?: "textarea" | "select"; options?: string[] }>> = {
   auditNode: [
     { key: "title", label: "Audit title" },
@@ -59,7 +39,7 @@ const fieldMap: Record<string, Array<{ key: string; label: string; kind?: "texta
   ],
   testNode: [
     { key: "title", label: "Test title" },
-    { key: "test_type", label: "Test type", kind: "select", options: ["Test of Design", "Test of Operating Effectiveness", "Detailed Test", "Analytical Review"] },
+    { key: "test_type", label: "Test type", kind: "select", options: ["Design and Operation", "Test of Design", "Test of Operating Effectiveness", "Detailed Test", "Analytical Review"] },
     { key: "test_objective", label: "Test objective", kind: "textarea" },
     { key: "description", label: "Description", kind: "textarea" },
     { key: "expected_evidence", label: "Expected evidence", kind: "textarea" },
@@ -105,14 +85,6 @@ function bulkTargetForNode(node: Node<FlowNodeData>): { phase: "planning" | "fie
 }
 
 function initialDraft(node: Node<FlowNodeData>): Draft {
-  if (node.type === "phaseNode") {
-    return {
-      x: String(node.position.x),
-      y: String(node.position.y),
-      width: String(node.data.width || 800),
-      height: String(node.data.height || 900)
-    };
-  }
   if (node.type === "agentNode") {
     const config = node.data.config || {};
     return {
@@ -205,7 +177,6 @@ export function DetailPanel({
   onTemporaryRunContentChange: (agentId: string, value: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft>({});
-  const [bulkDimension, setBulkDimension] = useState("");
   const [llmSettings, setLlmSettings] = useState<LlmSettings | null>(null);
   const [contextPreview, setContextPreview] = useState<ContextPack | null>(null);
   const [contextPreviewOpen, setContextPreviewOpen] = useState(false);
@@ -215,10 +186,6 @@ export function DetailPanel({
   useEffect(() => {
     if (!node) return;
     setDraft(initialDraft(node));
-    if (node.type === "phaseNode") {
-      const phase = node.data.phase || "planning";
-      setBulkDimension(phaseDimensionOptions[phase]?.[0]?.value || "");
-    }
     setContextPreview(null);
     setContextPreviewOpen(false);
     setContextPreviewError("");
@@ -295,9 +262,9 @@ export function DetailPanel({
   }
 
   const fields = fieldMap[node.type || ""] || [];
-  const canDeleteNode = !["phaseNode", "fieldworkSectionNode", "auditNode"].includes(node.type || "") && !["report-main", "executive-summary"].includes(node.id);
-  const canDeleteOutputs = !["phaseNode", "fieldworkSectionNode"].includes(node.type || "");
-  const cardBulkTarget = node.type !== "phaseNode" ? bulkTargetForNode(node) : null;
+  const canDeleteNode = !["fieldworkSectionNode", "auditNode"].includes(node.type || "") && !["report-main", "executive-summary"].includes(node.id);
+  const canDeleteOutputs = node.type !== "fieldworkSectionNode";
+  const cardBulkTarget = bulkTargetForNode(node);
 
   async function confirmDeleteNode() {
     if (!node || !canDeleteNode) return;
@@ -315,24 +282,10 @@ export function DetailPanel({
 
   async function confirmDeleteDimension() {
     if (!node) return;
-    if (node.type === "phaseNode") {
-      const phase = node.data.phase;
-      if (phase !== "planning" && phase !== "fieldwork" && phase !== "reporting") return;
-      const option = phaseDimensionOptions[phase]?.find((item) => item.value === bulkDimension);
-      const label = option?.label || bulkDimension;
-      if (window.confirm(`Delete ${label} in ${node.data.title}? This updates the local project files.`)) {
-        await onDeleteDimension(phase, bulkDimension);
-      }
-      return;
-    }
     if (cardBulkTarget && window.confirm(`Delete all ${cardBulkTarget.label}? ${cardBulkTarget.warning}`)) {
       await onDeleteDimension(cardBulkTarget.phase, cardBulkTarget.dimension);
     }
   }
-
-  const phase = node.type === "phaseNode" ? node.data.phase || "planning" : "";
-  const bulkOptions = phaseDimensionOptions[phase] || [];
-  const selectedBulkOption = bulkOptions.find((item) => item.value === bulkDimension);
 
   return (
     <aside className="detail-panel" aria-label="Canvas inspector">
@@ -407,7 +360,7 @@ export function DetailPanel({
             </div>
           </div>
         </div>
-      ) : node.type === "phaseNode" || node.type === "fieldworkSectionNode" ? (
+      ) : node.type === "fieldworkSectionNode" ? (
         <div className="detail-form">
           <p className="muted">Resize this section by dragging its visible edge or corner handles on the canvas. The size is saved automatically after resize.</p>
           <dl>
@@ -416,17 +369,6 @@ export function DetailPanel({
             <dt>Size</dt>
             <dd>{Math.round(Number(node.data.width || 0))} x {Math.round(Number(node.data.height || 0))}</dd>
           </dl>
-          {node.type === "phaseNode" ? <div className="danger-zone">
-            <h3>Bulk cleanup</h3>
-            <p className="muted">Delete a full card dimension from this phase without going through the agent that created it.</p>
-            <Select label="Card dimension" value={bulkDimension} onChange={(event) => setBulkDimension(event.target.value)}>
-              {bulkOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </Select>
-            {selectedBulkOption ? <p className="muted">{selectedBulkOption.warning}</p> : null}
-            <Button variant="danger" onClick={confirmDeleteDimension} disabled={!bulkDimension}>Delete selected dimension</Button>
-          </div> : null}
         </div>
       ) : (
         <div className="detail-form">
@@ -451,7 +393,7 @@ export function DetailPanel({
             }
             return <TextInput key={field.key} label={field.label} value={draft[field.key] || ""} onChange={(event) => update(field.key, event.target.value)} />;
           })}
-          {node.type === "reportNode" ? null : <Button onClick={save}>{node.type === "phaseNode" ? "Save Section" : "Save Card"}</Button>}
+          {node.type === "reportNode" ? null : <Button onClick={save}>Save Card</Button>}
           {canDeleteOutputs ? (
             <div className="danger-zone">
               <h3>Card cleanup</h3>

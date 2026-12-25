@@ -78,50 +78,14 @@
   overflow: visible;
 }
 
-.react-flow__node-phaseNode {
-  z-index: 0;
-  pointer-events: none;
-}
-
 .react-flow__node-fieldworkSectionNode {
   z-index: 1;
   pointer-events: none;
 }
 
-.react-flow__node-phaseNode .phase-zone-label,
-.react-flow__node-phaseNode .react-flow__resize-control,
 .react-flow__node-fieldworkSectionNode .fieldwork-section-label,
 .react-flow__node-fieldworkSectionNode .react-flow__resize-control {
   pointer-events: all;
-}
-
-.phase-zone {
-  border: 1px solid rgba(148, 163, 184, 0.75);
-  border-radius: 14px;
-  opacity: 0.92;
-  position: relative;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
-  width: 100%;
-  height: 100%;
-}
-
-.phase-zone.selected {
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.65);
-}
-
-.phase-planning {
-  background: #dbeafe33;
-  border-color: #93c5fd;
-}
-
-.phase-fieldwork {
-  background: #fef3c733;
-  border-color: #fcd34d;
-}
-
-.phase-reporting {
-  background: #dcfce733;
-  border-color: #86efac;
 }
 
 .fieldwork-section {
@@ -166,32 +130,6 @@
 .fieldwork-section-label span {
   color: #64748b;
   font-size: 0.74rem;
-}
-
-.phase-zone-label {
-  display: grid;
-  gap: 3px;
-  padding: 20px 24px;
-  color: #0f172a;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(255, 255, 255, 0.4);
-  border-radius: 14px 14px 0 0;
-  cursor: grab;
-  user-select: none;
-}
-
-.phase-zone-label:active {
-  cursor: grabbing;
-}
-
-.phase-zone-label strong {
-  font-size: 1rem;
-  letter-spacing: 0;
-}
-
-.phase-zone-label span {
-  color: #475569;
-  font-size: 0.78rem;
 }
 
 .phase-resize-handle {

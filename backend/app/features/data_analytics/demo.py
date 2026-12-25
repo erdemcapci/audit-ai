@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.features.data_analytics.inputs import Context
+from app.features.data_analytics.links import path
+from app.features.data_analytics.models import TableVersion
 
 ROLE_HINTS: dict[str, tuple[str, ...]] = {
     "amount": ("amount", "amt", "value", "net", "gross", "total", "wrbtr", "dmbtr", "price"),
@@ -16,12 +18,25 @@ ROLE_HINTS: dict[str, tuple[str, ...]] = {
     "creator": ("created_by", "creator", "entered_by", "ernam", "usnam", "user"),
     "approver": ("approv", "released_by", "authoris", "authoriz"),
     "created": ("created_on", "creation", "created_at", "erdat"),
+    "limit": ("limit", "threshold"),
+    "approver_group": ("approver_group", "approver_material_group"),
+    "material_group": ("material_group", "matkl"),
 }
+# Words that show a column is something else, although its name fits the role.
+NOT_ROLE: dict[str, tuple[str, ...]] = {
+    "amount": ("weight", "limit"),
+    "document": ("date", "tax", "material", "batch"),
+    "date": ("creat", "chang", "approv", "ersda", "erdat"),
+    "creator": ROLE_HINTS["approver"],
+    "approver": ("limit", "date", "_on", "level", "group", "status", "number", "_id", "amount"),
+    "material_group": ("approver",),
+}
+VENDOR_HINTS = ("vendor", "supplier", "creditor", "lfa1")
 ROLE_LABEL = {
     "amount": "Amount", "party": "Vendor or supplier number", "document": "Document or invoice number", "date": "Document or posting date",
     "creator": "User who created the record", "approver": "User who approved the record", "created": "Vendor creation date",
+    "limit": "Approval limit per approver or level", "approver_group": "Material groups each approver is responsible for", "material_group": "Material group",
 }
-MANUAL_WORDS = ("walkthrough", "interview", "inspect", "observe", "understand", "policy review", "meeting")
 
 
 @dataclass
@@ -30,8 +45,8 @@ class Check:
     intent: str
     roles: tuple[str, ...]
     evidence: str
-    extra_missing: tuple[str, ...] = ()
     action: tuple[str, str, str] = ("add_columns", "", "")  # type, title, fields
+    optional: bool = False  # proposed only when the data allows it; no gap when it does not
 
 
 @dataclass
@@ -40,24 +55,22 @@ class Theme:
     keywords: tuple[str, ...]
     requirement: str
     checks: tuple[Check, ...]
-    manual: str = ""
-    follow_up: tuple[str, str] | None = None  # procedure title, conditional question
 
 
 THEMES = (
     Theme("dup", ("duplicate", "double", "paid twice", "only once"), "Each invoice is recorded and paid only once", (
         Check("Duplicate invoices", "Find invoices with the same vendor, amount and invoice number or date.", ("party", "amount", "document"),
               "A list of possible duplicate invoices with their amounts.",
-              action=("add_columns", "Invoice list with vendor number, invoice number and amount", "Vendor number, invoice number, invoice amount")),),
-        follow_up=("Ask accounts payable about confirmed duplicates", "For each duplicate found: was it paid twice, and was the money recovered?")),
+              action=("add_columns", "Invoice list with vendor number, invoice number and amount", "Vendor number, invoice number, invoice amount")),)),
     Theme("limit", ("approv", "authoris", "authoriz", "limit", "threshold", "split"), "Purchases above approval limits are approved by an authorised person", (
-        Check("Amounts just below approval limits", "Find amounts just under an approval limit, and orders split to stay under it.", ("amount",),
+        Check("Amounts just below approval limits", "Find amounts just under an approval limit, and orders split to stay under it.", ("amount", "limit"),
               "Amounts clustered below each limit, and same-day orders to one vendor that add up above it.",
-              extra_missing=("Approval limits per level (policy)",),
               action=("clarify_rule", "Approval limits per level from the purchasing policy", "Each approval level and its amount limit, valid for the audit period")),
-        Check("Approver authority check", "Compare each approval with the approver's authority limit.", ("approver", "amount"),
-              "Approvals made above the approver's limit.", extra_missing=("Approval matrix (approver and limit)",),
-              action=("new_table", "Approval matrix", "Approver user, approval limit, valid from and valid to; linked by approver user")),)),
+        Check("Approver authority check", "Compare each approval with the approver's authority limit.", ("approver", "amount", "limit"),
+              "Approvals made above the approver's limit.",
+              action=("new_table", "Approval matrix", "Approver user, approval limit, valid from and valid to; linked by approver user")),
+        Check("Approvals outside the approver's area", "Compare the material group that was bought with the group its approver is responsible for.",
+              ("approver", "approver_group", "material_group", "amount"), "Invoices approved by someone who is not responsible for that material group, with their amounts.", optional=True),)),
     Theme("sod", ("segregation", "duties", "same user", "conflict"), "No one creates and approves the same transaction", (
         Check("Same user creates and approves", "Find transactions created and approved by the same user.", ("creator", "approver"),
               "Transactions where creator and approver are the same person.",
@@ -65,9 +78,8 @@ THEMES = (
     Theme("vendor", ("vendor master", "supplier master", "new vendor", "vendor creation", "master data", "bank detail"),
           "New vendors are genuine and authorised before they are paid", (
         Check("Payments soon after vendor creation", "Find vendors paid within days of being created.", ("party", "date", "created"),
-              "New vendors with early or large payments.",
-              action=("new_table", "Vendor master extract", "Vendor number, creation date, created by, bank account; linked by vendor number")),),
-        manual="Inspect the creation forms of a sample of new vendors"),
+              "Vendors that were paid within days of being created.",
+              action=("new_table", "Vendor master extract", "Vendor number, creation date, created by, bank account; linked by vendor number")),)),
     Theme("period", ("cut-off", "cutoff", "period end", "timely", "late", "year-end", "right period"), "Transactions are recorded in the right period", (
         Check("Postings around period end", "Look at postings in the days before and after period end.", ("date", "amount"),
               "Postings near period end whose dates fall in a different period."),)),
@@ -81,31 +93,52 @@ def _words(text: str) -> str:
     return " " + re.sub(r"\s+", " ", text.lower()) + " "
 
 
-def find_roles(ctx: Context) -> dict[str, tuple[str, str]]:
-    """role -> (table alias, column) for the first column that fits."""
-    found: dict[str, tuple[str, str]] = {}
-    for alias, table in ctx.tables.items():
-        for column in table.columns:
-            name = column.name.lower().replace(" ", "_")
-            for role, hints in ROLE_HINTS.items():
-                if role in found or not any(h in name for h in hints):
-                    continue
-                if role == "amount" and column.type != "number":
-                    continue
-                if role in ("date", "created") and column.type not in ("date", "text"):
-                    continue
-                if role == "document" and ("date" in name or column.type == "date"):
-                    continue
-                if role == "creator" and any(h in name for h in ROLE_HINTS["approver"]):
-                    continue
-                found[role] = (alias, column.name)
+def find_roles(ctx: Context) -> dict[str, dict[str, str]]:
+    """table alias -> role -> the first column of that table that fits."""
+    return {alias: _table_roles(table) for alias, table in ctx.tables.items()}
+
+
+def _table_roles(table: TableVersion) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for column in table.columns:
+        name = column.name.lower().replace(" ", "_")
+        for role, hints in ROLE_HINTS.items():
+            if role in found or not any(h in name for h in hints):
+                continue
+            if any(w in name for w in NOT_ROLE.get(role, ())) or (role in ("amount", "limit") and column.type != "number"):
+                continue
+            if role in ("date", "created") and column.type not in ("date", "text"):
+                continue
+            if role == "created" and not any(h in f"{table.name} {name}".lower() for h in VENDOR_HINTS):
+                continue  # the creation date of a material or an order says nothing about a vendor
+            if role == "document" and column.type == "date":
+                continue
+            found[role] = column.name
     return found
 
 
-def _status(check: Check, roles: dict[str, tuple[str, str]]) -> tuple[str, list[dict[str, str]], list[str]]:
+def _pick(check: Check, roles: dict[str, dict[str, str]], ctx: Context) -> dict[str, tuple[str, str]]:
+    """The table that holds most of what the check needs, completed only from tables that can be joined with it.
+    Of two equal choices, the one with fewer tables."""
+    size = lambda picked: (len(picked), -len({table for table, _ in picked.values()}))
+    best: dict[str, tuple[str, str]] = {}
+    for start in ctx.tables:
+        picked = {r: (start, roles[start][r]) for r in check.roles if r in roles[start]}
+        if not picked:
+            continue
+        for other in ctx.tables:
+            if other != start and not path([ctx.tables[start].id, ctx.tables[other].id], ctx.links)[1]:
+                picked.update({r: (other, roles[other][r]) for r in check.roles if r in roles[other] and r not in picked})
+        if size(picked) > size(best):
+            best = picked
+    return best
+
+
+def _status(check: Check, found: dict[str, dict[str, str]], ctx: Context) -> tuple[str, list[dict[str, str]], list[str]]:
+    roles = _pick(check, found, ctx)
     present = [r for r in check.roles if r in roles]
     columns = [{"table": roles[r][0], "column": roles[r][1]} for r in present]
-    missing = [ROLE_LABEL[r] for r in check.roles if r not in roles] + list(check.extra_missing)
+    missing = [ROLE_LABEL[r] for r in check.roles if r not in roles]
     if not missing:
         return "feasible", columns, missing
     return ("partial" if present else "blocked"), columns, missing
@@ -118,18 +151,24 @@ def _theme_tests(theme: Theme, ctx: Context, text: dict[str, str]) -> list[str]:
 def demo_assess(ctx: Context) -> dict[str, Any]:
     roles = find_roles(ctx)
     text = {a: _words(f"{t.title} {t.objective_text} {t.description}") for a, t in ctx.tests.items()}
-    out: dict[str, Any] = {"tests": [], "requirements": [], "analytics": [], "procedures": [], "actions": []}
+    out: dict[str, Any] = {"tests": [], "requirements": [], "analytics": [], "actions": []}
     matched: set[str] = set()
     for theme in THEMES:
         tests = _theme_tests(theme, ctx, text)
-        if not tests:
+        if not tests:  # no test asks for it: only the checks the data allows, for the auditor to decide
+            for check in theme.checks:
+                status, columns, _ = _status(check, roles, ctx)
+                if status == "feasible":
+                    out["analytics"].append({"title": check.title, "intent": check.intent, "tests": [], "columns": columns, "status": status, "evidence": check.evidence})
             continue
         matched.update(tests)
         requirements = [f"R_{theme.key}_{t}" for t in tests]
         out["requirements"] += [{"ref": f"R_{theme.key}_{t}", "test": t, "text": theme.requirement, "rationale": "Needed to conclude on this test."} for t in tests]
         for index, check in enumerate(theme.checks):
             ref = f"A_{theme.key}_{index}"
-            status, columns, missing = _status(check, roles)
+            status, columns, missing = _status(check, roles, ctx)
+            if check.optional and missing:
+                continue
             out["analytics"].append({"ref": ref, "title": check.title, "intent": check.intent, "tests": tests, "requirements": requirements,
                                      "columns": columns, "missing": missing, "status": status, "evidence": check.evidence,
                                      "rationale": "A common, practical check for this risk.", "priority": "high" if index == 0 else "medium"})
@@ -138,69 +177,16 @@ def demo_assess(ctx: Context) -> dict[str, Any]:
                 out["actions"].append({"ref": f"Q_{theme.key}_{index}", "title": title or f"Data for “{check.title}”", "type": kind,
                                        "fields": fields or "; ".join(missing), "period": "The audit period", "reason": f"Needed for “{check.title}”.",
                                        "for": [ref], "tests": tests})
-        if theme.manual:
-            out["procedures"].append({"ref": f"M_{theme.key}", "title": theme.manual, "description": "This cannot be checked from the data.",
-                                      "tests": tests, "requirements": requirements, "type": "manual", "rationale": "Evidence outside the tables."})
-        if theme.follow_up:
-            title, question = theme.follow_up
-            out["procedures"].append({"ref": f"F_{theme.key}", "title": title, "description": "Only if the check finds exceptions.",
-                                      "tests": tests, "type": "follow_up", "after": f"A_{theme.key}_0", "rationale": "Explains exceptions."})
-            out["actions"].append({"ref": f"Q_{theme.key}_f", "title": question, "type": "question", "for": [f"F_{theme.key}"], "tests": tests,
-                                   "reason": "Only needed if exceptions are found.", "conditional": True})
     for alias in ctx.tests:
         if alias in matched:
             out["tests"].append({"test": alias, "relevance": "analytics", "note": "The tables hold data this test can use."})
         else:
-            manual = any(w in text[alias] for w in MANUAL_WORDS)
-            out["tests"].append({"test": alias, "relevance": "not_analytics",
-                                 "note": "A manual procedure." if manual else "No data analytics angle found in demo mode."})
-    feasible = sum(a["status"] == "feasible" for a in out["analytics"])
-    out["summary"] = (f"{feasible} of {len(out['analytics'])} checks are possible with these tables; "
-                      f"{sum(not a.get('conditional') for a in out['actions'])} requests would close the gaps.")
+            out["tests"].append({"test": alias, "relevance": "not_analytics", "note": "No data analytics angle found in demo mode."})
+    planned = [a for a in out["analytics"] if a["tests"]]
+    feasible = sum(a["status"] == "feasible" for a in planned)
+    out["summary"] = (f"{feasible} of {len(planned)} checks are possible with these tables; "
+                      f"{len(out['actions'])} requests would close the gaps.")
     return out
-
-
-def demo_reassess(ctx: Context) -> dict[str, Any]:
-    """Compares a fresh demo answer with the current items by kind and title, and proposes only the differences."""
-    fresh = demo_assess(ctx)
-    existing = {(i.kind, i.title.lower(), tuple(i.test_ids) if i.kind == "requirement" else ()): alias for alias, i in ctx.items.items() if i.kind != "scope"}
-    scoped = {i.test_ids[0]: alias for alias, i in ctx.items.items() if i.kind == "scope" and i.test_ids}
-    rename: dict[str, str] = {}
-    sections = (("requirements", "requirement"), ("analytics", "analytic"), ("procedures", "procedure"), ("actions", "action"))
-    for section, kind in sections:
-        for entry in fresh[section]:
-            key_tests = (ctx.tests[entry["test"]].id,) if kind == "requirement" else ()
-            alias = existing.get((kind, str(entry.get("title") or entry.get("text")).lower(), key_tests))
-            if alias:
-                rename[entry["ref"]] = alias
-
-    def swap(value: Any) -> Any:
-        if isinstance(value, list):
-            return [rename.get(v, v) if isinstance(v, str) else v for v in value]
-        return rename.get(value, value) if isinstance(value, str) else value
-
-    changes: list[dict[str, Any]] = []
-    for entry in fresh["tests"]:
-        test_id = ctx.tests[entry["test"]].id
-        if test_id not in scoped:
-            changes.append({"op": "ADD", "kind": "scope", "ref": f"S_{entry['test']}", "item": entry, "reason": "This test had no assessment yet."})
-    kept: set[str] = set()
-    for section, kind in sections:
-        for entry in fresh[section]:
-            item = {k: swap(v) if k in ("requirements", "for", "after") else v for k, v in entry.items()}
-            alias = rename.get(entry["ref"])
-            if alias:
-                kept.add(alias)
-                changes.append({"op": "UPDATE", "kind": kind, "ref": alias, "item": item, "reason": "Re-checked against the selected tables."})
-            else:
-                changes.append({"op": "ADD", "kind": kind, "ref": entry["ref"], "item": item, "reason": "Possible with the new data."})
-    feasible_now = {rename.get(a["ref"]) for a in fresh["analytics"] if a["status"] == "feasible"}
-    for alias, item in ctx.items.items():
-        if item.kind == "action" and item.source == "ai" and alias not in kept:
-            served = [ctx.item_alias(f) for f in item.for_ids]
-            if served and all(s in feasible_now for s in served):
-                changes.append({"op": "RETIRE", "kind": "action", "ref": alias, "reason": "The new data provides what this request asked for."})
-    return {"summary": "Demo mode: the checks were compared with the selected tables using fixed rules.", "changes": changes}
 
 
 def demo_ask(ctx: Context, test_alias: str, request: str) -> dict[str, Any]:
@@ -211,7 +197,9 @@ def demo_ask(ctx: Context, test_alias: str, request: str) -> dict[str, Any]:
         req_ref = f"N_{theme.key}_r"
         changes: list[dict[str, Any]] = [{"op": "ADD", "kind": "requirement", "ref": req_ref, "item": {"test": test_alias, "text": theme.requirement}, "reason": "Asked by the auditor."}]
         for index, check in enumerate(theme.checks):
-            status, columns, missing = _status(check, roles)
+            status, columns, missing = _status(check, roles, ctx)
+            if check.optional and missing:
+                continue
             ref = f"N_{theme.key}_{index}"
             changes.append({"op": "ADD", "kind": "analytic", "ref": ref, "reason": "Asked by the auditor.", "item": {
                 "title": check.title, "intent": check.intent, "tests": [test_alias], "requirements": [req_ref], "columns": columns,

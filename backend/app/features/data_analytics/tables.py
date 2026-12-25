@@ -128,8 +128,7 @@ def _kind(values: Counter[str], filled: int) -> str:
     return "text"
 
 
-def profile(handle, table_id: str, name: str) -> TableVersion:
-    """Column names and simple statistics from the first rows of a CSV; no row is kept."""
+def _reader(handle):
     text = io.TextIOWrapper(handle, encoding="utf-8-sig", errors="replace", newline="")
     head = text.read(65536)
     try:
@@ -137,7 +136,20 @@ def profile(handle, table_id: str, name: str) -> TableVersion:
         delimiter = dialect.delimiter
     except csv.Error:
         delimiter = ","
-    reader = csv.reader(_chain(head, text), delimiter=delimiter)
+    return csv.reader(_chain(head, text), delimiter=delimiter)
+
+
+def rows(project_id: str, table_id: str):
+    """Every data row of a stored table, in the order of its columns."""
+    with gzip.open(file_path(project_id, table_id), "rb") as handle:
+        reader = _reader(handle)
+        next(reader, None)
+        yield from reader
+
+
+def profile(handle, table_id: str, name: str) -> TableVersion:
+    """Column names and simple statistics from the first rows of a CSV; no row is kept."""
+    reader = _reader(handle)
     headers = _headers(next(reader, []))
     counters = [Counter() for _ in headers]
     blanks = [0] * len(headers)

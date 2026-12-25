@@ -1,4 +1,5 @@
 """Existing canvas agent definitions for this capability."""
+from app.features.planning.prompts import TEST_RULES
 from app.models import AgentDefinition
 
 
@@ -34,12 +35,12 @@ AGENT_DEFINITIONS: dict[str, AgentDefinition] = {
         type="test_generator",
         title="Test Generator",
         description="Generates audit tests for connected risks.",
-        default_prompt="You are an internal audit planning assistant. Consider existing tests under the connected risk and related objective. Generate tests that complement existing procedures and cover untested assertions or evidence sources. Return valid JSON only.",
+        default_prompt="You are an internal audit planning assistant. Consider existing tests under the connected risk and related objective. Generate tests that complement existing procedures and cover untested assertions or evidence sources.\n" + TEST_RULES + "\nReturn valid JSON only.",
         default_config={
             "output_mode": "json",
             "max_output_items": 12,
-            "tests_per_risk": 2,
-            "allowed_test_types": ["Test of Design", "Detailed Test"],
+            "tests_per_risk": 1,
+            "allowed_test_types": ["Design and Operation", "Test of Design", "Detailed Test"],
         },
         allowed_input_node_types=["riskNode"],
         output_node_types=["testNode"],

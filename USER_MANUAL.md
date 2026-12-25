@@ -316,39 +316,17 @@ Assurenodia creates a local project and opens the audit workspace.
 
 The main map is a visual audit board.
 
-It has phase areas:
-
-- Planning
-- Fieldwork
-- Reporting
-
-Cards represent audit objects such as:
+Cards represent audit objects:
 
 - Workstreams
 - Objectives
 - Risks
 - Tests
-- Fieldwork items
-- Findings
-- Report sections
 - Agent cards
 
 Arrows show relationships between cards.
 
-### 3. Focus on a Phase
-
-Use the `Focus Phase` dropdown above the map.
-
-Options:
-
-- All phases
-- Planning
-- Fieldwork
-- Reporting
-
-This helps you focus on the current audit stage.
-
-### 4. Move Around the Map
+### 3. Move Around the Map
 
 You can:
 
@@ -359,7 +337,7 @@ You can:
 
 To select several cards, left-click and drag on empty map space.
 
-### 5. Edit a Card
+### 4. Edit a Card
 
 Click a card.
 
@@ -369,7 +347,7 @@ You can edit titles, descriptions, risk severity, test details, finding fields, 
 
 Click `Save Card` or `Save Agent` after editing.
 
-### 6. Use Agent Cards
+### 5. Use Agent Cards
 
 AI generation should happen through agent cards on the map.
 
@@ -393,7 +371,7 @@ If the connected cards already have outputs, Assurenodia asks whether you want t
 - Delete old outputs and create new ones
 - Keep old outputs and add new ones
 
-### 7. Use Planning Views
+### 6. Use Planning Views
 
 The Planning area contains the audit plan and Planning Readiness.
 
@@ -405,7 +383,7 @@ Use the Planning tabs and map controls to work with:
 
 Editing and review happen directly inside the map cards and inspector overlay.
 
-### 8. Planning Workflow
+### 7. Planning Workflow
 
 A typical planning flow is:
 
@@ -413,7 +391,7 @@ A typical planning flow is:
 2. Review and edit objective cards.
 3. Confirm objectives and generate risks.
 4. Review and edit risk cards.
-5. Confirm risks and generate tests.
+5. Confirm risks and generate tests. Each test covers one subject in two steps: is the control designed properly, and was it followed?
 6. Review and edit test cards.
 7. Review Planning Readiness.
 8. Run the AI Planning Review if AI execution is enabled.
@@ -421,7 +399,7 @@ A typical planning flow is:
 
 The goal is not to accept AI output blindly. Treat generated content as a draft.
 
-### 9. Fieldwork
+### 8. Fieldwork
 
 Create fieldwork items from approved planning.
 
@@ -434,22 +412,26 @@ You can update:
 - Expected evidence
 - Evidence placeholders
 
-### 10. Data Analytics: Coverage Assessment
+### 9. Data Analytics: Coverage Assessment
 
-Open **Data Analytics** in the sidebar. Coverage Assessment shows what your data lets you test, what must still be done another way, and what you need to ask for. Analysis Execution and Sampling are not built yet.
+Open **Data Analytics** in the sidebar. Coverage Assessment shows what data analytics can test with your data, what it could test if you had more data, and what to ask for. It covers data analytics only, not work done by hand. Analysis Execution and Sampling are not built yet.
 
 1. Choose the tables. Files tested in Data Quality are listed already; **+ Add CSV file** adds more. Running data quality tests first is optional.
 2. Choose all tests of the audit plan, or one test, and add business context if useful (for example approval limits).
 3. Click **Assess coverage**. The AI sees column names, types and up to three common values per column, never the rows. In demo mode fixed rules are used instead.
-4. Read the graph from left to right: data, audit tests, available analytics, additional procedures, information and actions. Green means possible with this data, amber partly, red blocked, blue manual, grey uncertain. Possible is not done.
-5. Click a test to see its requirements and coverage ("X of Y requirements supported by data"). Use **Show only this test** or the filter to keep the graph small.
-6. Edit, add or remove items, or use **Ask AI** on a test. AI suggestions arrive as proposed changes you accept or reject.
-7. Approve tests one by one or with **Approve all**. Counts stay provisional until approved.
-8. In **Information & actions**, tick requests and click **Draft request** to get one editable text to copy or download. Nothing is sent. Mark requests resolved or not needed.
-9. When new data arrives, use **Change data and reassess**. The AI proposes changes; approved work stays until you accept them. **Start fresh** keeps the old assessment in the archive.
-10. Tick approved, feasible analytics under **Ready for analysis** and click **Proceed to Analysis**. They are saved as definitions for the next step.
+   Tables that belong together are combined automatically, so several tables can cover a test that none covers alone. To try it out, **Use sample tables** selects four example files of one purchasing process that fit together: suppliers with their onboarding, bank-detail changes, orders with receipts, and invoices with approvals and payments. They hold raw records with a few hidden exceptions, and leave one gap on purpose: there are no credit notes or refunds, so nobody can see yet whether duplicate payments came back.
+4. Read the map row by row; tests your data covers come first. Each row is one audit test: the test, the data it uses, the checks, and what is still needed. "Needs data" means the check would work if you had the data. "Possible now" means your data is enough; it does not mean the work is done. A check with the same number (for example A3) is the same check in another test. Tests data analytics cannot answer, such as a policy review, are only named in a list below the map. If one belongs on the map, click it there and use **Ask AI**.
+5. Click a card to see what it does and what you get. Use the buttons above the map to show only covered, partly covered or other tests.
+6. To change something, click a test and use **Ask AI**. You accept or reject each suggestion. To edit or remove a check or a request yourself, click its card: **Edit** and **Remove** are at the top. Removing a check also removes requests that only served it. **Undo** brings everything back until you make another change.
+7. Approve tests one by one, or with **Approve all**.
+8. **What to ask for**, under the map, lists the data and answers you still need. Open requests are ticked already. **Draft email** makes one text to copy or download; nothing is sent. Mark requests as received or not needed.
+   **More checks your data allows** lists useful checks that no audit test asks for. Choose a test in **Add to a test** to use one. If a selected table serves no check, the top of the page says so, with the reason under **Why?**.
+9. When new data arrives, or to get a new opinion, use **Run again**. The AI starts from zero, so checks can differ from the last time. Approved tests stay exactly as they are, so approve what you want to keep. If you prefer the earlier result, use **Go back to previous**; you can switch back again. "New data" on an approved test means tables were added after you approved it: click the test and use **Undo approval** to include it in the next run.
+10. **Ready to run** lists the approved checks. **Proceed to Analysis** saves them for the next step.
 
-### 11. Findings
+**Advanced**, at the bottom, shows how your tables fit together. You rarely need it.
+
+### 10. Findings
 
 Findings can be drafted from fieldwork observations.
 
@@ -465,7 +447,7 @@ A finding may include:
 
 Review and edit all finding text before using it.
 
-### 12. Reporting
+### 11. Reporting
 
 Use reporting actions to generate:
 
@@ -476,7 +458,7 @@ Use reporting actions to generate:
 
 Edit report cards before sharing with stakeholders.
 
-### 13. Export a Report
+### 12. Export a Report
 
 Use the export action to create a markdown report.
 

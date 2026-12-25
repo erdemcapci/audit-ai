@@ -32,6 +32,7 @@ from app.models import (
     AgentState,
     AgentUpdateRequest,
     FlowEdge,
+    FlowNode,
     FindingDraftRequest,
     MapState,
     NodeUpdateRequest,
@@ -41,7 +42,15 @@ from app.models import (
     Workstream,
     utc_now,
 )
-from app.services.audit_map_service import SECTION_PADDING, anchored_fieldwork_section_layouts, audit_map_service
+from app.services.audit_map_service import (
+    NODE_HEIGHT,
+    NODE_WIDTH,
+    SECTION_PADDING,
+    anchored_fieldwork_section_layouts,
+    audit_map_service,
+    calculate_required_node_size,
+    phase_for_agent,
+)
 from app.services.agent_run_log_service import agent_run_log_service
 from app.store.project_store import project_store
 
@@ -96,27 +105,47 @@ def get_agent_position(map_state: MapState, agent: AgentState) -> dict[str, floa
     return map_state.nodePositions.get(agent.id, agent.position)
 
 
-def avoid_overlap(position: dict[str, float], occupied: list[dict[str, float]], gap: float = 180) -> dict[str, float]:
-    candidate = dict(position)
-    while any(abs(candidate["x"] - item["x"]) < 240 and abs(candidate["y"] - item["y"]) < 150 for item in occupied):
-        candidate["y"] += gap
-    occupied.append(candidate)
-    return candidate
+CARD_GAP = 40
+
+
+def card_boxes(nodes: list[FlowNode]) -> list[dict[str, float]]:
+    return [
+        {**node.position, "width": float(node.width or NODE_WIDTH), "height": float(node.height or NODE_HEIGHT)}
+        for node in nodes
+        if node.type != "fieldworkSectionNode"
+    ]
 
 
 def output_position(
     map_state: MapState,
     agent: AgentState,
-    phase: str,
     column_x: float,
     index: int,
     occupied: list[dict[str, float]],
+    title: str,
+    description: str,
 ) -> dict[str, float]:
-    layout = map_state.phaseLayouts[phase]
+    """Right of the agent and below the cards already there, using their real sizes."""
+    layout = map_state.phaseLayouts["planning"]
     agent_position = get_agent_position(map_state, agent)
     x = max(agent_position.get("x", layout.x + column_x) + 360, layout.x + column_x)
     y = max(agent_position.get("y", layout.y + 140) + index * 190, layout.y + 140)
-    return avoid_overlap({"x": x, "y": y}, occupied)
+    size = calculate_required_node_size({"title": title, "description": description}, "")
+    in_column = [box for box in occupied if x < box["x"] + box["width"] and box["x"] < x + size["width"]]
+    for box in sorted(in_column, key=lambda item: item["y"]):
+        if y < box["y"] + box["height"] + CARD_GAP and box["y"] < y + size["height"] + CARD_GAP:
+            y = box["y"] + box["height"] + CARD_GAP
+    occupied.append({"x": x, "y": y, **size})
+    return {"x": x, "y": y}
+
+
+def new_agent_position(map_state: MapState, agent_type: str) -> dict[str, float]:
+    """Above the cards of its phase, stacked upwards."""
+    phase = phase_for_agent(agent_type)
+    layout = map_state.phaseLayouts[phase]
+    offset = 80 if agent_type == "objective_generator" else 360 if phase == "planning" else 120
+    count = sum(phase_for_agent(agent.type) == phase for agent in map_state.agents)
+    return {"x": layout.x + offset, "y": layout.y - 220 - count * 230}
 
 
 class AgentService:
@@ -134,7 +163,7 @@ class AgentService:
             title=definition.title,
             prompt=definition.default_prompt,
             config=deepcopy(definition.default_config),
-            position=request.position or {"x": 360, "y": 240},
+            position=request.position or new_agent_position(map_state, definition.type),
         )
         map_state.agents.append(agent)
         map_state.nodePositions[agent.id] = agent.position
@@ -308,18 +337,6 @@ class AgentService:
         return {"deleted": removed}
 
     def update_node(self, project_id: str, node_id: str, request: NodeUpdateRequest) -> None:
-        if request.node_type == "phaseNode":
-            map_state = project_store.load_map_state(project_id)
-            phase = node_id.replace("phase-", "")
-            if phase not in map_state.phaseLayouts:
-                raise HTTPException(status_code=404, detail="Phase not found")
-            layout = map_state.phaseLayouts[phase]
-            for field in ["x", "y", "width", "height"]:
-                if field in request.fields:
-                    setattr(layout, field, float(request.fields[field]))
-            project_store.save_map_state(project_id, map_state)
-            return
-
         audit = project_store.get_project(project_id)
         if node_id == audit.id:
             for field in ["title", "description", "process_area", "initial_concern", "extra_context"]:
@@ -538,7 +555,7 @@ class AgentService:
             node_ids.update({"report-main", "executive-summary"})
 
         if dimension == "agentNode":
-            node_ids.update(agent.id for agent in map_state.agents if self._agent_phase(agent, map_state) == phase)
+            node_ids.update(agent.id for agent in map_state.agents if phase_for_agent(agent.type) == phase)
 
         if not node_ids and dimension not in {
             "planning_all",
@@ -555,20 +572,6 @@ class AgentService:
         }:
             raise HTTPException(status_code=400, detail=f"Unsupported delete dimension: {dimension}")
         return node_ids
-
-    def _agent_phase(self, agent: AgentState, map_state: MapState) -> str:
-        if agent.type == "finding_draft_agent":
-            return "fieldwork"
-        if agent.type == "report_draft_agent":
-            return "reporting"
-        position = map_state.nodePositions.get(agent.id, agent.position)
-        x = position.get("x", agent.position.get("x", 0))
-        layouts = map_state.phaseLayouts
-        if x >= layouts["reporting"].x:
-            return "reporting"
-        if x >= layouts["fieldwork"].x:
-            return "fieldwork"
-        return "planning"
 
     def _delete_nodes(self, project_id: str, map_state: MapState, node_ids: set[str]) -> int:
         if not node_ids:
@@ -905,7 +908,7 @@ class AgentService:
         planning = project_store.load_planning(project_id)
         count = int(agent.config.get("workstreams_count", agent.config.get("max_output_items", 5)))
         generated = 0
-        occupied = [item.position for item in audit_map_service.build(project_id).nodes if item.type != "phaseNode"]
+        occupied = card_boxes(audit_map_service.build(project_id).nodes)
         map_state.nodeDimensions.update(project_store.load_map_state(project_id).nodeDimensions)
         add_custom_edge(map_state, audit.id, agent.id)
         existing_titles = [workstream.name for workstream in planning.workstreams]
@@ -944,7 +947,7 @@ class AgentService:
         for index, workstream in enumerate(workstreams):
             planning.workstreams.append(workstream)
             add_custom_edge(map_state, agent.id, workstream.id)
-            map_state.nodePositions[workstream.id] = output_position(map_state, agent, "planning", 80, index, occupied)
+            map_state.nodePositions[workstream.id] = output_position(map_state, agent, 80, index, occupied, workstream.name, workstream.description)
             generated += 1
         if generated == 0:
             raise ValueError("No workstreams were generated.")
@@ -956,7 +959,7 @@ class AgentService:
         planning = project_store.load_planning(project_id)
         count = int(agent.config.get("objectives_per_workstream", 2))
         generated = 0
-        occupied = [item.position for item in audit_map_service.build(project_id).nodes if item.type != "phaseNode"]
+        occupied = card_boxes(audit_map_service.build(project_id).nodes)
         map_state.nodeDimensions.update(project_store.load_map_state(project_id).nodeDimensions)
         for workstream in planning.workstreams:
             if workstream.id not in input_node_ids:
@@ -1001,7 +1004,7 @@ class AgentService:
                 workstream.objectives.append(objective)
                 existing_titles.append(objective.title)
                 add_custom_edge(map_state, agent.id, objective.id)
-                map_state.nodePositions[objective.id] = output_position(map_state, agent, "planning", 720, generated, occupied)
+                map_state.nodePositions[objective.id] = output_position(map_state, agent, 720, generated, occupied, objective.title, objective.description)
                 generated += 1
         if generated == 0:
             raise ValueError("Connect at least one workstream node before running this agent.")
@@ -1013,7 +1016,7 @@ class AgentService:
         planning = project_store.load_planning(project_id)
         count = int(agent.config.get("risks_per_objective", 2))
         generated = 0
-        occupied = [item.position for item in audit_map_service.build(project_id).nodes if item.type != "phaseNode"]
+        occupied = card_boxes(audit_map_service.build(project_id).nodes)
         map_state.nodeDimensions.update(project_store.load_map_state(project_id).nodeDimensions)
         selected: list[tuple[Workstream, Objective, list[str]]] = []
         for workstream in planning.workstreams:
@@ -1094,7 +1097,7 @@ class AgentService:
                 objective.risks.append(risk)
                 existing_titles.append(risk.title)
                 add_custom_edge(map_state, agent.id, risk.id)
-                map_state.nodePositions[risk.id] = output_position(map_state, agent, "planning", 1360, generated, occupied)
+                map_state.nodePositions[risk.id] = output_position(map_state, agent, 1360, generated, occupied, risk.title, risk.description)
                 generated += 1
         if generated == 0:
             raise ValueError("No risks were generated for the connected objective nodes.")
@@ -1104,10 +1107,10 @@ class AgentService:
 
     async def _run_test_generator(self, project_id: str, map_state: MapState, agent: AgentState, input_node_ids: list[str], context_pack: ContextPack, capture: dict[str, Any]) -> dict:
         planning = project_store.load_planning(project_id)
-        count = int(agent.config.get("tests_per_risk", 2))
+        count = int(agent.config.get("tests_per_risk", 1))
         allowed_types = agent.config.get("allowed_test_types", ["Detailed Test"])
         generated = 0
-        occupied = [item.position for item in audit_map_service.build(project_id).nodes if item.type != "phaseNode"]
+        occupied = card_boxes(audit_map_service.build(project_id).nodes)
         map_state.nodeDimensions.update(project_store.load_map_state(project_id).nodeDimensions)
         for workstream in planning.workstreams:
             for objective in workstream.objectives:
@@ -1122,7 +1125,7 @@ class AgentService:
                     else:
                         data = await self._agent_json(
                             agent,
-                            "Generate audit tests for this connected risk.",
+                            "Generate audit tests for this connected risk: at most the number in count.",
                             {
                                 "risk": self._risk_ref(risk),
                                 "parent_objective": self._objective_ref(objective),
@@ -1135,7 +1138,7 @@ class AgentService:
                                 "tests": [
                                     {
                                         "title": "Test title",
-                                        "test_type": "Test of Design|Test of Operating Effectiveness|Detailed Test|Analytical Review",
+                                        "test_type": "Design and Operation|Test of Design|Test of Operating Effectiveness|Detailed Test|Analytical Review",
                                         "test_objective": "Test objective",
                                         "description": "Detailed test procedure description",
                                         "expected_evidence": "Expected evidence",
@@ -1162,7 +1165,7 @@ class AgentService:
                         risk.tests.append(test)
                         existing_titles.append(test.title)
                         add_custom_edge(map_state, agent.id, test.id)
-                        map_state.nodePositions[test.id] = output_position(map_state, agent, "planning", 2000, generated, occupied)
+                        map_state.nodePositions[test.id] = output_position(map_state, agent, 2000, generated, occupied, test.title, test.description)
                         generated += 1
         if generated == 0:
             raise ValueError("Connect at least one risk node before running this agent.")

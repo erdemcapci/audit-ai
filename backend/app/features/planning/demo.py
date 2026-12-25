@@ -107,3 +107,8 @@ def demo_tests(planning: PlanningState) -> PlanningState:
                 index += 1
     planning.stage = "tests_generated"
     return planning
+
+
+def sample_plan(title: str, description: str) -> PlanningState:
+    """A complete example plan, without AI."""
+    return demo_tests(demo_risks(demo_objectives(title, description)))

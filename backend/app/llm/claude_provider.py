@@ -1,12 +1,12 @@
 import httpx
 
 from app.config import settings
-from app.llm.base import LLMProvider, LLMProviderError, LLMResponse
+from app.llm.base import REQUEST_TIMEOUT_SECONDS, LLMProvider, LLMProviderError, LLMResponse
 
 
 def error_detail(exc: httpx.HTTPError) -> str:
     if isinstance(exc, httpx.TimeoutException):
-        return "request timed out after 90 seconds"
+        return "no answer in time. Try again, or choose a faster model in Settings."
     detail = str(exc).strip()
     return detail or exc.__class__.__name__
 
@@ -32,7 +32,7 @@ class ClaudeProvider(LLMProvider):
             "content-type": "application/json",
         }
         try:
-            async with httpx.AsyncClient(timeout=90) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=15)) as client:
                 response = await client.post("https://api.anthropic.com/v1/messages", json=payload, headers=headers)
                 response.raise_for_status()
         except httpx.HTTPError as exc:

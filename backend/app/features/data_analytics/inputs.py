@@ -1,17 +1,17 @@
 """What the AI sees: column summaries (never rows), the plan's tests and, on later calls, the current items.
-Everything gets a short alias (D1, T1, R1, A1, M1, Q1, S1) that normalisation maps back to real ids."""
+Everything gets a short alias (D1, T1, R1, A1, Q1, S1) that normalisation maps back to real ids."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.features.data_analytics.models import Item, TableVersion
+from app.features.data_analytics.models import ColumnInfo, Item, TableLink, TableVersion
 from app.features.data_analytics.plan import PlanTest
 from app.models import AuditProject
 
 MAX_COLUMNS = 150
 MAX_TESTS = 80
-PREFIX = {"scope": "S", "requirement": "R", "analytic": "A", "procedure": "M", "action": "Q"}
+PREFIX = {"scope": "S", "requirement": "R", "analytic": "A", "action": "Q"}
 
 
 @dataclass
@@ -19,8 +19,7 @@ class Context:
     tables: dict[str, TableVersion]  # alias -> table
     tests: dict[str, PlanTest]  # alias -> test
     items: dict[str, Item] = field(default_factory=dict)  # alias -> current item
-    columns_left_out: int = 0
-    tests_left_out: int = 0
+    links: list[TableLink] = field(default_factory=list)
 
     def table_alias(self, table_id: str) -> str:
         return next((a for a, t in self.tables.items() if t.id == table_id), table_id)
@@ -32,10 +31,10 @@ class Context:
         return next((a for a, i in self.items.items() if i.id == item_id), item_id)
 
 
-def build_context(tables: list[TableVersion], tests: list[PlanTest], items: list[Item] | None = None) -> Context:
-    ctx = Context(tables={f"D{i + 1}": t for i, t in enumerate(tables)}, tests={f"T{i + 1}": t for i, t in enumerate(tests[:MAX_TESTS])})
-    ctx.tests_left_out = max(0, len(tests) - MAX_TESTS)
-    ctx.columns_left_out = sum(max(0, len(t.columns) - MAX_COLUMNS) for t in tables)
+def build_context(tables: list[TableVersion], tests: list[PlanTest], items: list[Item] | None = None,
+                  links: list[TableLink] | None = None) -> Context:
+    ctx = Context(tables={f"D{i + 1}": t for i, t in enumerate(tables)}, tests={f"T{i + 1}": t for i, t in enumerate(tests[:MAX_TESTS])},
+                  links=links or [])
     counters: dict[str, int] = {}
     for item in items or []:
         if item.retired:
@@ -45,11 +44,30 @@ def build_context(tables: list[TableVersion], tests: list[PlanTest], items: list
     return ctx
 
 
+def filled_columns(table: TableVersion) -> list[ColumnInfo]:
+    return [c for c in table.columns if c.type != "empty"]
+
+
+def columns_left_out(table: TableVersion) -> int:
+    """Wide tables: columns beyond the limit. Empty columns are sent by name only and do not count."""
+    return max(0, len(filled_columns(table)) - MAX_COLUMNS)
+
+
+def links_payload(ctx: Context) -> list[dict[str, Any]]:
+    result = []
+    for link in ctx.links:
+        a, b = ctx.table_alias(link.left.table), ctx.table_alias(link.right.table)
+        result.append({"tables": [a, b], "same_columns": True} if link.kind == "same_columns" else
+                      {"tables": [a, b], "columns": [link.left.column, link.right.column], "match_percent": link.match_percent})
+    return result
+
+
 def tables_payload(ctx: Context) -> list[dict[str, Any]]:
     return [{
         "ref": alias, "name": table.name, "rows": table.rows,
         "columns": [{"name": c.name, "type": c.type, "blank_percent": c.blank_percent, "distinct": c.distinct, "examples": c.examples}
-                    for c in table.columns[:MAX_COLUMNS]],
+                    for c in filled_columns(table)[:MAX_COLUMNS]],
+        "empty_columns": [c.name for c in table.columns if c.type == "empty"][:MAX_COLUMNS],
     } for alias, table in ctx.tables.items()]
 
 
@@ -70,19 +88,19 @@ def item_payload(item: Item, ctx: Context) -> dict[str, Any]:
         return {**base, "title": item.title, "intent": item.text, "tests": tests, "requirements": [ctx.item_alias(r) for r in item.requirement_ids],
                 "columns": [{"table": ctx.table_alias(c.table), "column": c.column} for c in item.columns], "missing": item.missing,
                 "status": item.status, "evidence": item.evidence, "rationale": item.rationale, "priority": item.priority}
-    if item.kind == "procedure":
-        return {**base, "title": item.title, "description": item.text, "tests": tests, "requirements": [ctx.item_alias(r) for r in item.requirement_ids],
-                "type": item.procedure_type, "after": ctx.item_alias(item.after_id) if item.after_id else "", "rationale": item.rationale}
     return {**base, "title": item.title, "type": item.action_type, "fields": item.fields, "period": item.period, "reason": item.rationale,
-            "for": [ctx.item_alias(f) for f in item.for_ids], "tests": tests, "conditional": item.conditional, "status": item.request_status}
+            "for": [ctx.item_alias(f) for f in item.for_ids], "tests": tests, "status": item.request_status}
 
 
-def payload(ctx: Context, audit: AuditProject, context: str, with_items: bool) -> dict[str, Any]:
+def payload(ctx: Context, audit: AuditProject, context: str, with_items: bool, other_tests: list[str] | None = None) -> dict[str, Any]:
     data: dict[str, Any] = {
         "audit": {"title": audit.title, "description": audit.description, "process_area": audit.process_area, "business_context": context},
         "tables": tables_payload(ctx),
+        "links": links_payload(ctx),
         "tests": tests_payload(ctx),
     }
+    if other_tests:
+        data["other_tests_of_the_plan"] = other_tests  # assessed apart; their checks are not repeated here
     if with_items:
         data["existing"] = [item_payload(item, ctx) for item in ctx.items.values()]
     return data

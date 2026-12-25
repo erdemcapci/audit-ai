@@ -37,7 +37,7 @@ Assurenodia is built around these principles:
 
 ## Main Audit Phases
 
-Assurenodia organizes the map into three high-level phase areas:
+An audit has three high-level phases:
 
 - Planning
 - Fieldwork
@@ -49,7 +49,7 @@ The user journey is more detailed:
 Understand -> Plan -> Test -> Report
 ```
 
-The phase areas help the auditor see where each card belongs. Audit plan cards sit in the Planning area, fieldwork items and findings sit in the Fieldwork area, and report cards sit in the Reporting area.
+The map shows the audit plan: workstreams, objectives, risks, tests and agent cards.
 
 ## What the AI Can Support
 

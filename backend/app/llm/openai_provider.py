@@ -1,7 +1,7 @@
 import httpx
 
 from app.config import settings
-from app.llm.base import LLMProvider, LLMProviderError, LLMResponse
+from app.llm.base import REQUEST_TIMEOUT_SECONDS, LLMProvider, LLMProviderError, LLMResponse
 
 
 def response_error_detail(response: httpx.Response) -> str:
@@ -32,7 +32,7 @@ def response_error_detail(response: httpx.Response) -> str:
 
 def error_detail(exc: httpx.HTTPError) -> str:
     if isinstance(exc, httpx.TimeoutException):
-        return "request timed out after 90 seconds"
+        return "no answer in time. Try again, or choose a faster model in Settings."
     if isinstance(exc, httpx.HTTPStatusError):
         return response_error_detail(exc.response)
     detail = str(exc).strip()
@@ -73,7 +73,7 @@ class OpenAIProvider(LLMProvider):
             payload["response_format"] = {"type": "json_object"}
         headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
         try:
-            async with httpx.AsyncClient(timeout=90) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=15)) as client:
                 response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
                 response.raise_for_status()
         except httpx.HTTPError as exc:

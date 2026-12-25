@@ -48,7 +48,7 @@ const SHOW_AUDIT_PLAN_PAGE = false;
 const VISIBLE_WORKSPACE_TABS: WorkspaceScreen[] = SHOW_AUDIT_PLAN_PAGE ? ["Map", "Readiness", "Audit Plan", "Data Quality", "Data Analytics", "Settings", "Agent Logs"] : ["Map", "Readiness", "Data Quality", "Data Analytics", "Settings", "Agent Logs"];
 const PRIMARY_WORKSPACE_TABS: WorkspaceScreen[] = SHOW_AUDIT_PLAN_PAGE ? ["Map", "Readiness", "Audit Plan"] : ["Map", "Readiness"];
 const PLANNING_AGENT_TYPES = new Set(["workstream_generator", "objective_generator", "risk_generator", "test_generator"]);
-const PLANNING_NODE_TYPES = new Set(["phaseNode", "auditNode", "workstreamNode", "objectiveNode", "riskNode", "testNode", "agentNode"]);
+const PLANNING_NODE_TYPES = new Set(["auditNode", "workstreamNode", "objectiveNode", "riskNode", "testNode", "agentNode"]);
 
 type PendingAgentRun = {
   agentId: string;
@@ -76,16 +76,9 @@ function renderMarkdownPreview(markdown: string) {
   });
 }
 
-function agentPhase(agentType: string): PhaseFilter {
-  if (agentType === "finding_draft_agent") return "fieldwork";
-  if (agentType === "report_draft_agent") return "reporting";
-  return "planning";
-}
-
 function planningOnlyMap(map: AuditMapResponse | null): AuditMapResponse | null {
   if (!map) return null;
   const nodes = map.nodes.filter((node) => {
-    if (node.type === "phaseNode") return node.data.phase === "planning";
     if (node.type === "agentNode") return PLANNING_AGENT_TYPES.has(String(node.data.agentType || ""));
     return PLANNING_NODE_TYPES.has(node.type);
   });
@@ -220,45 +213,12 @@ export function AuditWorkspace({
     await projectsApi.updateMap(projectId, state);
   }
 
-  function agentPosition(type: string): { x: number; y: number } {
-    const targetPhase = agentPhase(type);
-    const targetSection = type === "finding_draft_agent" ? visibleMap?.nodes.find((node) => node.id === "fieldwork-section-issues") : null;
-    if (targetSection) {
-      const existingSectionAgents = map?.nodes.filter(
-        (node) =>
-          node.type === "agentNode" &&
-          node.position.x >= targetSection.position.x &&
-          node.position.x < targetSection.position.x + Number(targetSection.data.width || targetSection.width || 420)
-      ).length || 0;
-      return { x: targetSection.position.x + 40, y: targetSection.position.y - 210 - existingSectionAgents * 190 };
-    }
-    const phaseNode = visibleMap?.nodes.find((node) => node.id === `phase-${targetPhase}`);
-    const xOffset = type === "objective_generator" ? 80 : targetPhase === "reporting" ? 120 : targetPhase === "fieldwork" ? 120 : 360;
-    const x = (phaseNode?.position.x || 0) + xOffset;
-    const baseY = (phaseNode?.position.y || 0) - 220;
-    const existingAgentsInPhase = visibleMap?.nodes.filter((node) => {
-      if (node.type !== "agentNode") return false;
-      if (targetPhase === "planning") return true;
-      if (targetPhase === "fieldwork") {
-        const fieldworkX = visibleMap.nodes.find((item) => item.id === "phase-fieldwork")?.position.x || 1500;
-        const reportingX = visibleMap.nodes.find((item) => item.id === "phase-reporting")?.position.x || 2550;
-        return node.position.x >= fieldworkX && node.position.x < reportingX;
-      }
-      return node.position.x >= (visibleMap.nodes.find((item) => item.id === "phase-reporting")?.position.x || 2550);
-    }).length || 0;
-    return { x, y: baseY - existingAgentsInPhase * 190 };
-  }
-
   async function addAgent() {
     if (!PLANNING_AGENT_TYPES.has(agentTypeToAdd)) {
       setError("This agent is not available in the planning workspace.");
       return;
     }
-    const targetPhase = agentPhase(agentTypeToAdd);
-    await run(() => agentsApi.create(projectId, agentTypeToAdd, agentPosition(agentTypeToAdd)));
-    if (phaseFilter !== "all" && phaseFilter !== targetPhase && !(phaseFilter === "execution" && (targetPhase === "fieldwork" || targetPhase === "reporting"))) {
-      setPhaseFilter(targetPhase);
-    }
+    await run(() => agentsApi.create(projectId, agentTypeToAdd));
   }
 
   async function runAgent(agentId: string, localInputNodeIds?: string[]) {
