@@ -9,7 +9,6 @@
 .da-tabs { display: flex; gap: 4px; border-bottom: 1px solid #e2e8f0; }
 .da-tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-weight: 700; color: #64748b; cursor: pointer; }
 .da-tabs button.active { color: #0f172a; border-bottom-color: #0f172a; }
-.da-soon { padding: 1px 6px; border-radius: 999px; background: #f1f5f9; font-size: 0.7rem; font-weight: 600; color: #64748b; }
 .da-empty { display: grid; gap: 6px; padding: 40px 20px; text-align: center; border: 1px dashed #cbd5e1; border-radius: 10px; }
 
 .da-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-size: 0.88rem; font-weight: 600; color: #0f172a; cursor: pointer; }
@@ -181,6 +180,15 @@
 .da-result-scroll .da-table td { max-width: 320px; font-size: 0.84rem; }
 .da-number { text-align: right; font-variant-numeric: tabular-nums; }
 .da-group th { padding-top: 16px; color: #0f172a; font-size: 0.9rem; text-align: left; }
+
+/* Sampling */
+.da-editor .da-method { align-items: baseline; gap: 8px; font-size: 0.88rem; }
+.da-editor .da-method input { width: auto; }
+.da-plan { display: flex; flex-wrap: wrap; gap: 12px; }
+.da-plan label { flex: 0 1 240px; }
+.da-plan label:first-child { flex-basis: 110px; }
+.da-groups { width: auto; }
+.da-table .da-number { text-align: right; }
 
 @media (max-width: 1200px) {
   .da-details { width: min(360px, 90%); }

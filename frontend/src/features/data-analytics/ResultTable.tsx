@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 import { executionApi } from "./executionApi";
 import type { Rows } from "./executionTypes";
+import { samplingApi } from "./samplingApi";
 
 const PAGE = 50;
 
-/** One page of a saved result at a time. `step` shows the first rows of an earlier step instead. */
-export function ResultTable({ projectId, analysisId, runId, step = "", size = PAGE }: { projectId: string; analysisId: string; runId: string; step?: string; size?: number }) {
+/** One page of a saved result at a time. `step` shows the first rows of an earlier step instead, `sampleId` a sample of the result. */
+export function ResultTable({ projectId, analysisId, runId = "", step = "", sampleId = "", size = PAGE }: { projectId: string; analysisId: string; runId?: string; step?: string; sampleId?: string; size?: number }) {
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Rows | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    executionApi.rows(projectId, analysisId, runId, step, offset, size)
+    (sampleId ? samplingApi.rows(projectId, analysisId, sampleId, offset, size) : executionApi.rows(projectId, analysisId, runId, step, offset, size))
       .then((rows) => { if (current) { setData(rows); setError(""); } })
       .catch((err) => { if (current) setError(err instanceof Error ? err.message : "The rows could not be loaded."); });
     return () => { current = false; };
-  }, [projectId, analysisId, runId, step, offset, size]);
+  }, [projectId, analysisId, runId, step, sampleId, offset, size]);
 
   if (error) return <div className="error-banner">{error}</div>;
   if (!data) return <p className="muted">Loading…</p>;

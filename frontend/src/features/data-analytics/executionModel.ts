@@ -13,13 +13,15 @@ export const EXECUTION_STATE: Record<ExecutionState, { label: string; tone: "neu
 const count = (n: number) => n.toLocaleString("en-US");
 export const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
 
+type Test = { id: string; title: string };
+
 /** Each check once, under its first audit test. */
-export function byTest(analyses: Analysis[]): { id: string; title: string; analyses: Analysis[] }[] {
-  const groups = new Map<string, { id: string; title: string; analyses: Analysis[] }>();
-  for (const a of analyses) {
-    const test = a.definition.tests[0] ?? { id: "", title: "Other checks" };
-    if (!groups.has(test.id)) groups.set(test.id, { id: test.id, title: test.title, analyses: [] });
-    groups.get(test.id)!.analyses.push(a);
+export function byTest<T extends { tests?: Test[]; definition?: { tests: Test[] } }>(items: T[]): { id: string; title: string; items: T[] }[] {
+  const groups = new Map<string, { id: string; title: string; items: T[] }>();
+  for (const item of items) {
+    const test = (item.tests ?? item.definition?.tests ?? [])[0] ?? { id: "", title: "Other checks" };
+    if (!groups.has(test.id)) groups.set(test.id, { id: test.id, title: test.title, items: [] });
+    groups.get(test.id)!.items.push(item);
   }
   return [...groups.values()];
 }

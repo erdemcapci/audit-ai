@@ -414,7 +414,7 @@ You can update:
 
 ### 9. Data Analytics: Coverage Assessment
 
-Open **Data Analytics** in the sidebar. Coverage Assessment shows what data analytics can test with your data, what it could test if you had more data, and what to ask for. It covers data analytics only, not work done by hand. Sampling is not built yet.
+Open **Data Analytics** in the sidebar. Coverage Assessment shows what data analytics can test with your data, what it could test if you had more data, and what to ask for. It covers data analytics only, not work done by hand.
 
 1. Choose the tables. Files tested in Data Quality are listed already; **+ Add CSV file** adds more. Each audit has its own tables; **Remove** takes one out of this audit only. Running data quality tests first is optional.
 2. Choose all tests of the audit plan, or one test, and add business context if useful (for example approval limits).
@@ -443,6 +443,17 @@ The second tab of **Data Analytics** runs the checks you sent and shows what the
 6. **Download CSV** saves the whole result with an ID for every record. **Accept result** marks it as the result of this check. **History** keeps every earlier run.
 
 The steps run on your computer. They can only read the tables of the check: they cannot change your files, open other files or use the internet. A step stops after two minutes or two million rows. In demo mode no AI is available, so every check only lists records with blank fields.
+
+#### Sampling
+
+The third tab of **Data Analytics** chooses which records of an accepted result you look at one by one.
+
+1. Open a result. **Suggest with AI** proposes a method and a number of records with a reason. The AI sees a summary of each column, such as totals and the most common groups, not the records. You can change everything, or choose without AI.
+2. Choose a method. **Random** gives every record the same chance. **Highest values** takes the top of a column, so it says nothing about the other records. **Spread over groups** takes records from every group of a column, at least one each if the number allows. Both can use several columns (**Add a column…**): for the highest values the columns take turns, each adding its next highest record; for groups every combination of the values is a group, up to 50. **All records** is for small results.
+3. Click **Select records**. The app selects them, not the AI. The same seed on the same result always gives the same records.
+4. **Download Excel** gives the records with yellow columns to fill in: Review Status, Review Conclusion and Comments. Keep Table ID and Record ID. A second sheet says how the records were selected.
+
+**Select again** makes a new version; earlier ones stay under **Version**. If you accept a new result later, the old sample stays and says that it comes from an earlier result. The number of records is your judgement: the app does not calculate a statistical sample size. Filled-in files cannot be loaded back yet.
 
 ### 10. Findings
 

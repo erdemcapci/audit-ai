@@ -1,8 +1,7 @@
 # Data Analytics — Design
 
-Status: **3A Coverage Assessment** and the first version of **3B Analysis Execution** are implemented in
-`frontend/src/features/data-analytics/` and `backend/app/features/data_analytics/` (3B in `execution/`).
-3C Sampling & Sample Review is shown as a disabled tab.
+Status: **3A Coverage Assessment** and the first versions of **3B Analysis Execution** and **3C Sampling** are implemented in
+`frontend/src/features/data-analytics/` and `backend/app/features/data_analytics/` (3B in `execution/`, 3C in `sampling/`).
 
 ## 1. Goal
 
@@ -135,3 +134,25 @@ Not built yet: editing steps by hand, running up to one step, preparing several 
 | E8 | A period without fixed dates counts back from the latest date in the records. | Checks prepared on different days would otherwise cover different periods. |
 | E9 | A step that compares a cleaned value with a text it can never be (`clean_id(x) = 'eur'`) is sent back to the AI. | It gives no error, only a wrong result. |
 | E10 | Columns that a step cleans to join tables get an index first. | Without it every row is compared with every other: 6,000 approvals took over two minutes, now under a second. |
+
+## 6. Sampling
+
+1. **Suggest (optional).** The AI gets the check and a summary per column (filled, distinct, lowest, highest, total, largest
+   groups), never the records. It proposes a method, its columns, a size and a reason. The suggestion is saved, so it is paid for once.
+2. **Select.** The auditor's click on the plan on screen is the approval. Code selects: random, highest values, spread over
+   groups, or all.
+3. **Look.** Size, method, seed, records per group and the records. A new plan makes a new version; a sample never changes.
+4. **Excel.** The records with Table ID, Record ID and three empty review columns, and a sheet on how they were selected.
+
+Storage: `<project>/data_analytics/samples/<check>.json` with the record ids; the rows stay in the result file.
+
+| # | Decision | Why |
+|---|---|---|
+| S1 | Chance comes from the order of `sha256(seed:record number)`. | Same records on every computer and Python version, also when the same result is calculated again. |
+| S2 | In groups, every group gets one record while there are enough; then the group furthest behind its share. Blanks are a group. | Small groups are often the interesting ones and would vanish in a proportional share. |
+| S3 | A sample belongs to one run. A new accepted result does not change it; the screen says so. | Work already done stays traceable. |
+| S4 | No statistical sample size, and the AI may not claim one. | It needs parameters nobody asked for yet; a number without them would mislead. |
+| S5 | The Excel file is written without a library, with every text as text. | Two simple sheets need little XML; no formula can come from the data. |
+| S6 | Several columns: for highest values they take turns, each adding its highest record not chosen yet; for groups every combination that occurs is a group, at most 50 and half the records. | Amounts of different kinds cannot be added up, and one column must not crowd out the other. |
+
+Not built yet: assigning records to auditors, loading the filled-in file back, filtering before sampling, statistical sample sizes.

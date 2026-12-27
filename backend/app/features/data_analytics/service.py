@@ -35,6 +35,7 @@ LOG_AGENTS = {
     "ask": AgentState(id="coverage_request", type="coverage_request", title="Data analytics: auditor request", prompt=""),
     "prepare": AgentState(id="analysis_steps", type="analysis_steps", title="Data analytics: analysis steps", prompt=""),
     "refine": AgentState(id="analysis_change", type="analysis_change", title="Data analytics: change to analysis steps", prompt=""),
+    "sample": AgentState(id="sampling_plan", type="sampling_plan", title="Data analytics: sampling suggestion", prompt=""),
 }
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
 

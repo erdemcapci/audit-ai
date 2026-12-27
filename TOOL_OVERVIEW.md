@@ -63,6 +63,7 @@ AI can support these steps:
 - Review planning readiness and planning quality before fieldwork
 - Assess which audit tests the available data can support, what needs another procedure and which data or answers to request (Data Analytics, Coverage Assessment)
 - Run the approved checks on the full data: the AI writes the steps, the auditor approves them, and the app calculates the result locally (Data Analytics, Analysis Execution)
+- Choose which records of a result to look at, repeatably, and download them as an Excel file with review columns (Data Analytics, Sampling)
 - Draft findings from rough observations or fieldwork items
 - Generate executive summaries and draft report sections
 

@@ -214,7 +214,7 @@ test("analysis execution: the map follows what each step reads, and the result i
   const next = { ...w, steps: [step("joined", ["a", "b"]), step("big", ["joined"]), step("last", ["big"])] };
   assert.deepEqual(execution.changeList(next, w), ["New: big", "New: last", "Removed: found"]);
   const check = (id, tests) => ({ id, definition: { tests } });
-  assert.deepEqual(execution.byTest([check("1", [{ id: "t1", title: "T" }]), check("2", [{ id: "t1", title: "T" }, { id: "t2", title: "U" }])]).map((g) => [g.id, g.analyses.length]), [["t1", 2]]);
+  assert.deepEqual(execution.byTest([check("1", [{ id: "t1", title: "T" }]), check("2", [{ id: "t1", title: "T" }, { id: "t2", title: "U" }])]).map((g) => [g.id, g.items.length]), [["t1", 2]]);
 });
 
 test("SQL on one line is laid out without changing a word of it", async () => {
@@ -250,4 +250,27 @@ WHERE a.d BETWEEN 1 AND 2
 GROUP BY a.id, a.v
 ORDER BY 1`);
   assert.equal(sqlLayout("SELECT 1\nFROM a"), "SELECT 1\nFROM a");
+});
+
+test("a sampling plan offers only columns that fit and says what is missing", async () => {
+  const m = await server.ssrLoadModule("/src/features/data-analytics/samplingModel.ts");
+  const group = { value: "x", records: 20, selected: 0 };
+  const s = { run_id: "r1", records: 40, suggestion: null, samples: [], columns: [
+    { name: "Amount", number: true, distinct: 30, groups: [] }, { name: "Constant", number: true, distinct: 1, groups: [] }, { name: "Reason", number: false, distinct: 2, groups: [group, group] }] };
+  assert.deepEqual(["random", "highest", "groups"].map((x) => m.columnsFor(s, x)), [[], ["Amount"], ["Reason"]]);
+  const start = m.startPlan(s);
+  assert.deepEqual([start.method, start.size], ["random", 25]);
+  assert.equal(m.planProblem(s, start), "");
+  assert.match(m.planProblem(s, { ...start, size: 41 }), /only 40/);
+  assert.match(m.planProblem(s, { ...start, size: 0 }), /how many/);
+  assert.match(m.planProblem(s, { ...start, method: "highest", columns: ["Reason"] }), /column/);
+  const plan = { method: "highest", size: 5, columns: ["Amount"], share: "proportional", seed: 7 };
+  assert.deepEqual(m.startPlan({ ...s, samples: [{ run_id: "r1", plan }] }), { ...plan, seed: null });
+  const two = m.withColumn(plan, 1, "Late days");
+  assert.deepEqual([two.columns, m.withColumn(two, 0, "").columns, m.withColumn(two, 0, "Tax").columns], [["Amount", "Late days"], ["Late days"], ["Tax", "Late days"]]);
+  const wide = { ...s, columns: [...s.columns, { name: "Late days", number: true, distinct: 9, groups: [] }] };
+  assert.equal(m.planProblem(wide, two), "");
+  assert.match(m.planProblem(wide, { ...two, size: 1 }), /at least 2/);
+  assert.match(m.planText(two), /“Amount” and “Late days”, taken in turn/);
+  assert.equal(m.startPlan({ ...s, samples: [{ run_id: "r0", plan }] }).method, "random");
 });

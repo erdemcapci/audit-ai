@@ -64,7 +64,7 @@ export function AnalysisExecution({ projectId, canWrite, aiMessage, onCoverage }
         {byTest(analyses).map((group) => (
           <tbody key={group.id}>
             <tr className="da-group"><th colSpan={3} scope="rowgroup">{group.title}</th></tr>
-            {group.analyses.map((a) => {
+            {group.items.map((a) => {
               const run = shownRun(a);
               return (
                 <tr key={a.id}>

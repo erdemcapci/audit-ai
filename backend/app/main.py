@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import admin, agent_runs, agents, analysis_execution, audit_map, context_snapshot, data_analytics, data_quality, fieldwork, findings, planning, projects, reports, settings as settings_api
+from app.api import admin, agent_runs, agents, analysis_execution, audit_map, context_snapshot, data_analytics, data_quality, fieldwork, findings, planning, projects, reports, sampling, settings as settings_api
 from app.config import settings
 
 
@@ -52,6 +52,7 @@ app.include_router(context_snapshot.router)
 app.include_router(data_quality.router)
 app.include_router(data_analytics.router)
 app.include_router(analysis_execution.router)
+app.include_router(sampling.router)
 app.include_router(agents.types_router)
 app.include_router(agents.project_router)
 app.include_router(agent_runs.project_router)
