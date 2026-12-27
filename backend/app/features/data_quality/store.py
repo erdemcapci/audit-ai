@@ -57,7 +57,7 @@ class DataQualityStore:
     def delete_run(self, project_id: str, run_id: str) -> None:
         run = self.get_run(project_id, run_id)
         self._run_path(project_id, run_id).unlink()
-        self._remove_file_if_unused(project_id, run.source.content_hash)
+        self.remove_file_if_unused(project_id, run.source.content_hash)
 
     def store_file(self, project_id: str, compressed: bytes, *, allowed_hashes: frozenset[str] | None = None, max_bytes: int = MAX_SOURCE_BYTES) -> StoredSourceFile:
         """Stores a gzip-compressed source file under the SHA-256 of its uncompressed content.
@@ -96,10 +96,10 @@ class DataQualityStore:
         if run.source.stored:
             run.source.stored = False
             project_store.file_store.write_json(self._run_path(project_id, run_id), run.model_dump())
-            self._remove_file_if_unused(project_id, run.source.content_hash)
+            self.remove_file_if_unused(project_id, run.source.content_hash)
         return run
 
-    def _remove_file_if_unused(self, project_id: str, content_hash: str) -> None:
+    def remove_file_if_unused(self, project_id: str, content_hash: str) -> None:
         """Files are stored once per content, so the copy goes only when no run still shows it."""
         if content_hash and not any(other.source.content_hash == content_hash and other.source.stored for other in self.list_runs(project_id)):
             self._file_path(project_id, content_hash).unlink(missing_ok=True)

@@ -34,6 +34,7 @@ class TableVersion(BaseModel):
     columns: list[ColumnInfo] = Field(default_factory=list)
     profiled_rows: int = 0
     added_at: str = ""
+    removed: bool = False  # taken out of the project; the column profile stays for results that used it
 
 
 class LibraryTable(BaseModel):
@@ -208,7 +209,15 @@ class Totals(BaseModel):
     approved_tests: int = 0
 
 
+class RunVersion(BaseModel):
+    id: str
+    number: int  # 1 is the first run
+    created_at: str
+    tables: int
+
+
 class AssessmentView(Assessment):
+    runs: list[RunVersion] = Field(default_factory=list)  # every run that is kept, newest first
     tables: list[TableVersion] = Field(default_factory=list)
     missing_table_ids: list[str] = Field(default_factory=list)
     tests: list[PlanTestView] = Field(default_factory=list)
@@ -228,6 +237,10 @@ class AssessmentView(Assessment):
 
 class Versioned(BaseModel):
     version: int
+
+
+class OpenRun(Versioned):
+    run_id: str = Field(max_length=40)
 
 
 class AssessCreate(BaseModel):

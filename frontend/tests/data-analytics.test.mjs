@@ -18,7 +18,7 @@ const item = (id, kind, fields) => ({ ...blank, id, kind, revision: 1, approved_
 const cov = (test_id, state, extra = {}) => ({ test_id, state, requirements: [], supported: 0, partial: 0, gaps: 0, total: 0, approved: false, changed: false, ...extra });
 const assessment = {
   id: "as", created_at: "", updated_at: "", version: 3, table_ids: ["D1", "D2"], test_ids: ["t1", "t2", "t3"], context: "", pending: [], pending_source: "", pending_summary: "",
-  provider: "demo", model: "", demo: true, summary: "", extras: [], unused: {}, events: [], missing_table_ids: ["D2"], stale_ids: [], new_data_ids: [], previous_id: "", affected_ids: [], table_links: [], item_links: {}, unlinked_ids: [], columns_left_out: {}, handed_off: {},
+  provider: "demo", model: "", demo: true, summary: "", extras: [], unused: {}, events: [], missing_table_ids: ["D2"], stale_ids: [], new_data_ids: [], previous_id: "", runs: [], affected_ids: [], table_links: [], item_links: {}, unlinked_ids: [], columns_left_out: {}, handed_off: {},
   totals: {},
   tables: [{ id: "D1", name: "invoices.csv", rows: 10, columns: [], profiled_rows: 10, added_at: "" }, { id: "D2", name: "vendors.csv", rows: 5, columns: [], profiled_rows: 5, added_at: "" }],
   tests: [{ id: "t1", title: "Duplicates", path: "AP › Valid › Fraud", workstream: "AP", in_plan: true }, { id: "t2", title: "Approval limits", path: "", workstream: "AP", in_plan: true },
@@ -187,4 +187,67 @@ test("suggested changes: one row per check, its request inside, the rest follows
   const only = { items: assessment.items, pending: [a.pending[0], a.pending[1]] };
   assert.deepEqual(model.changeRows({ ...only, pending: [a.pending[0]] }).rows.map((r) => r.change.id), ["c1"]); // never an empty panel
   assert.deepEqual(model.acceptedChanges(only, ["c2"]), ["c1", "c2"]);
+});
+
+test("analysis execution: the map follows what each step reads, and the result is one sentence", async () => {
+  const execution = await server.ssrLoadModule("/src/features/data-analytics/executionModel.ts");
+  const step = (name, inputs, sql = name) => ({ name, title: name, summary: "", sql, inputs, columns: [] });
+  const w = { hash: "h1", tables: [{ name: "a", id: "1", file: "a.csv" }, { name: "b", id: "2", file: "b.csv" }], steps: [step("joined", ["a", "b"]), step("found", ["joined"])], population: "a", result: "exceptions" };
+  const map = execution.stepMap(w, { a: 1200, found: 1 });
+  assert.deepEqual(map.nodes.map((n) => [n.id, n.kind, n.count, n.x > 0]), [["a", "data", 1200, false], ["b", "data", null, false], ["joined", "step", null, true], ["found", "result", 1, true]]);
+  assert.deepEqual(map.edges.map((e) => e.id), ["a>joined", "b>joined", "joined>found"]);
+  assert.deepEqual(map.nodes.map((n) => n.label), ["A", "B", "1", "2"]);
+  assert.deepEqual(map.nodes.map((n) => n.uses), ["", "", "A, B", "1"]);
+  const late = execution.stepMap({ ...w, steps: [step("side", ["a"]), step("all", ["b"]), step("recent", ["all"]), step("end", ["side", "recent"])] });
+  const x = Object.fromEntries(late.nodes.map((n) => [n.id, n.x]));
+  assert.ok(x.side === x.recent && x.a === x.all && x.b === 0 && x.end > x.side);
+  const parts = execution.sqlParts(`WITH "newest" AS (SELECT 1 FROM b) SELECT 'from a', "a"."a", x.b FROM "a" JOIN newest -- from b`, ["a", "b"]);
+  assert.equal(parts.map((p) => p.text).join(""), `WITH "newest" AS (SELECT 1 FROM b) SELECT 'from a', "a"."a", x.b FROM "a" JOIN newest -- from b`);
+  assert.deepEqual(parts.filter((p) => p.table).map((p) => [p.table, p.read, p.inside]), [["b", true, false], ["a", false, false], ["a", true, false], ["newest", true, true]]);
+  const run = (id, counts, status = "completed", workflow = w) => ({ id, status, workflow, counts });
+  assert.equal(execution.resultText(run("r", { a: 1200, found: 1 })), "1 possible exception in 1,200 records checked");
+  assert.equal(execution.resultText(run("r", { a: 1200, found: 0 })), "No exceptions in 1,200 records checked");
+  assert.equal(execution.resultText(run("r", { a: 5, found: 5 }, "completed", { ...w, result: "list" })), "5 records listed");
+  const runs = [run("r1", {}), run("r2", {}), run("r3", {}, "failed")];
+  assert.equal(execution.shownRun({ runs, accepted_run_id: "" }).id, "r2");
+  assert.equal(execution.shownRun({ runs, accepted_run_id: "r1" }).id, "r1");
+  const next = { ...w, steps: [step("joined", ["a", "b"]), step("big", ["joined"]), step("last", ["big"])] };
+  assert.deepEqual(execution.changeList(next, w), ["New: big", "New: last", "Removed: found"]);
+  const check = (id, tests) => ({ id, definition: { tests } });
+  assert.deepEqual(execution.byTest([check("1", [{ id: "t1", title: "T" }]), check("2", [{ id: "t1", title: "T" }, { id: "t2", title: "U" }])]).map((g) => [g.id, g.analyses.length]), [["t1", 2]]);
+});
+
+test("SQL on one line is laid out without changing a word of it", async () => {
+  const { sqlLayout } = await server.ssrLoadModule("/src/features/data-analytics/executionModel.ts");
+  const sql = `WITH n AS (SELECT MAX(d) AS "x, FROM y" FROM b), k AS (SELECT 1) SELECT a.id AS "Id", ROUND(a.v, 2), CASE WHEN a.v > 1 AND a.w = 'it''s, from' THEN 'x' ELSE 'y' END AS "Kind", (SELECT COUNT(*) FROM b WHERE b.id = a.id) AS "N" FROM a LEFT OUTER JOIN b ON a.id = b.id WHERE a.d BETWEEN 1 AND 2 AND a.w IS DISTINCT FROM 'q' OR a.z IN (1, 2) GROUP BY a.id, a.v ORDER BY 1`;
+  assert.equal(sqlLayout(sql), `WITH n AS (
+  SELECT
+    MAX(d) AS "x, FROM y"
+  FROM b
+),
+k AS (
+  SELECT
+    1
+)
+SELECT
+  a.id AS "Id",
+  ROUND(a.v, 2),
+  CASE
+    WHEN a.v > 1 AND a.w = 'it''s, from' THEN 'x'
+    ELSE 'y'
+  END AS "Kind",
+  (
+    SELECT
+      COUNT(*)
+    FROM b
+    WHERE b.id = a.id
+  ) AS "N"
+FROM a
+LEFT OUTER JOIN b ON a.id = b.id
+WHERE a.d BETWEEN 1 AND 2
+  AND a.w IS DISTINCT FROM 'q'
+  OR a.z IN (1, 2)
+GROUP BY a.id, a.v
+ORDER BY 1`);
+  assert.equal(sqlLayout("SELECT 1\nFROM a"), "SELECT 1\nFROM a");
 });

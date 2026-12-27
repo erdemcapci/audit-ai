@@ -15,7 +15,7 @@ from app.features.data_analytics.demo import demo_ask, demo_assess
 from app.features.data_analytics.inputs import build_context, columns_left_out, payload
 from app.features.data_analytics.models import (
     FEASIBILITY, AssessCreate, Assessment, AssessmentView, AskAi, Change, ChangeDecision, Event, Handoff, HandoffCreate,
-    Item, ItemContent, ItemCreate, ItemRevision, ItemUpdate, LinksUpdate, PlanTestView, StatusUpdate,
+    Item, ItemContent, ItemCreate, ItemRevision, ItemUpdate, LinksUpdate, PlanTestView, RunVersion, StatusUpdate,
     TableLink, TableVersion,
 )
 from app.features.data_analytics.normalize import assessment as normalize_assessment
@@ -33,6 +33,8 @@ from app.time_utils import utc_now
 LOG_AGENTS = {
     "assess": AgentState(id="coverage_assessment", type="coverage_assessment", title="Data analytics: coverage assessment", prompt=""),
     "ask": AgentState(id="coverage_request", type="coverage_request", title="Data analytics: auditor request", prompt=""),
+    "prepare": AgentState(id="analysis_steps", type="analysis_steps", title="Data analytics: analysis steps", prompt=""),
+    "refine": AgentState(id="analysis_change", type="analysis_change", title="Data analytics: change to analysis steps", prompt=""),
 }
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
 
@@ -60,8 +62,10 @@ class DataAnalyticsService:
         titles = {i.title.lower() for i in checks}
         extras = [x for x in assessment.extras if x.title.lower() not in titles]  # one that was added to a test is no extra
         used = {c.table for i in [*checks, *extras] for c in i.columns} | {side.table for chosen, _ in joins.values() for k in chosen for side in (k.left, k.right)}
+        runs = [RunVersion(id=i, number=n, created_at=at, tables=count) for n, (i, at, count) in enumerate(store.runs(project_id, assessment), start=1)]
         return AssessmentView(
             **assessment.model_dump(exclude={"extras"}),
+            runs=runs[::-1],
             extras=extras,
             unused={t: assessment.table_notes.get(t, "") for t in selected if t not in used},
             tables=[selected[t] for t in assessment.table_ids if t in selected],
@@ -110,7 +114,7 @@ class DataAnalyticsService:
         ctx = build_context(selected, tests, links=found)
         system, user = assess_prompts(payload(ctx, project_store.get_project(project_id), body.context, with_items=False,
                                                other_tests=[t.title for t in plan if t not in tests]))
-        answer, provider, model = await self._run(project_id, actor_id, "assess", system, user, lambda: demo_assess(ctx), body.table_ids)
+        answer, provider, model = await self.run_ai(project_id, actor_id, "assess", system, user, lambda: demo_assess(ctx), body.table_ids)
         summary, items, extras, notes = normalize_assessment(answer, ctx)
         if body.test_ids and current:  # one test ran: what the full run said about the data stays
             extras = [x for x in current.extras if {c.table for c in x.columns} <= set(body.table_ids)]
@@ -139,18 +143,20 @@ class DataAnalyticsService:
             store.save(project_id, assessment)
         return self._view(project_id, assessment)
 
-    def go_back(self, project_id: str, version: int) -> AssessmentView:
-        """Puts the replaced run back on screen, exactly as it was. The two runs change places, so nothing is lost."""
+    def open_run(self, project_id: str, run_id: str, version: int) -> AssessmentView:
+        """Puts another run on screen, exactly as it was. The one on screen is kept, so nothing is lost."""
         with _locks[project_id]:
             current = self._current(project_id, version)
-            previous = store.archived(project_id, current.previous_id)
-            if not previous:
-                raise FileNotFoundError("There is no previous run.")
-            previous.previous_id, previous.version = current.id, max(current.version, previous.version) + 1
-            previous.events.append(Event(at=utc_now(), op="go_back", summary="Went back to this run."))
+            if run_id == current.id:
+                return self._view(project_id, current)
+            chosen = store.archived(project_id, run_id)
+            if not chosen:
+                raise FileNotFoundError("This version is no longer there.")
+            chosen.version = max(current.version, chosen.version) + 1
+            chosen.events.append(Event(at=utc_now(), op="open_run", summary="Opened this version again."))
             store.archive(project_id, current)
-            store.save(project_id, previous)
-        return self._view(project_id, previous)
+            store.save(project_id, chosen)
+        return self._view(project_id, chosen)
 
     async def ask(self, project_id: str, body: AskAi, actor_id: str) -> AssessmentView:
         current = self._current(project_id, body.version)
@@ -165,7 +171,7 @@ class DataAnalyticsService:
         alias = ctx.test_alias(body.test_id)
         request = clip(body.request, 1000)
         system, user = ask_prompts(payload(ctx, project_store.get_project(project_id), current.context, with_items=True), alias, request)
-        answer, provider, model = await self._run(project_id, actor_id, "ask", system, user, lambda: demo_ask(ctx, alias, request), [body.test_id])
+        answer, provider, model = await self.run_ai(project_id, actor_id, "ask", system, user, lambda: demo_ask(ctx, alias, request), [body.test_id])
         summary, proposed, rejected = normalize_changes(answer, ctx, current.items, only_test=body.test_id)
         for change in proposed:
             change.model = model
@@ -466,7 +472,7 @@ class DataAnalyticsService:
             "evidence": clip(content.evidence), "fields": clip(content.fields, 400), "period": clip(content.period, 200),
         })
 
-    async def _run(self, project_id: str, actor_id: str, op: str, system: str, user: str, demo, selected: list[str]) -> tuple[dict[str, Any], str, str]:
+    async def run_ai(self, project_id: str, actor_id: str, op: str, system: str, user: str, demo, selected: list[str]) -> tuple[dict[str, Any], str, str]:
         """Demo or LLM, logged. One retry when the JSON cannot be read."""
         demo_mode = settings.demo_mode
         provider, model = ("demo", "deterministic-demo") if demo_mode else (settings.llm_provider, "")

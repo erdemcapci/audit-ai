@@ -297,3 +297,9 @@ export function acceptedChanges(a: Pick<Assessment, "pending" | "items">, ticked
   }
   return a.pending.map((c) => c.id).filter((id) => result.has(id));
 }
+
+/** "3 (latest) · 26 Dec, 19:43 · 6 tables" */
+export function versionLabel(run: { number: number; created_at: string; tables: number }, latest: boolean): string {
+  const at = new Date(run.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `${run.number}${latest ? " (latest)" : ""} · ${at} · ${run.tables} table${run.tables === 1 ? "" : "s"}`;
+}

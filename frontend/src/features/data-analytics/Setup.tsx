@@ -34,7 +34,7 @@ export function Setup({ projectId, current, busy, aiMessage, onAssess, onCancel 
       {current ? (
         <div className="da-banner">
           The AI starts from zero and does not look at the earlier result. Your own edits to these tests are replaced too.
-          {approved.length ? ` ${approved.length} approved test${approved.length === 1 ? " stays" : "s stay"} as ${approved.length === 1 ? "it is" : "they are"}.` : " Approve a test first if you want to keep it as it is."} You can go back to the previous result.
+          {approved.length ? ` ${approved.length} approved test${approved.length === 1 ? " stays" : "s stay"} as ${approved.length === 1 ? "it is" : "they are"}.` : " Approve a test first if you want to keep it as it is."} The earlier versions are kept.
         </div>
       ) : null}
       <section>

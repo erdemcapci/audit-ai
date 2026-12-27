@@ -1,8 +1,8 @@
 # Data Analytics — Design
 
-Status: **3A Coverage Assessment** is implemented in
-`frontend/src/features/data-analytics/` and `backend/app/features/data_analytics/`.
-3B Analysis Execution and 3C Sampling & Sample Review are shown as disabled tabs.
+Status: **3A Coverage Assessment** and the first version of **3B Analysis Execution** are implemented in
+`frontend/src/features/data-analytics/` and `backend/app/features/data_analytics/` (3B in `execution/`).
+3C Sampling & Sample Review is shown as a disabled tab.
 
 ## 1. Goal
 
@@ -30,8 +30,8 @@ Analysis Execution can run later.
    items are kept) that the auditor accepts or rejects line by line.
    **Run again**, for example with new data, starts from zero: the AI does not see the
    earlier result. Approved tests are not part of the run and stay as they are; with one
-   test chosen, all others stay. The replaced run is archived and **Go back to previous**
-   swaps the two. When tables were added, an approved test with an open gap is marked
+   test chosen, all others stay. Every run is kept and can be
+   opened again under **Run version**. When tables were added, an approved test with an open gap is marked
    "New data"; undo its approval to include it in the next run.
 6. **Approve** per test or all at once.
 7. **Request.** The list sits under the map. Open requests are ticked already and become one editable text to copy or download.
@@ -97,7 +97,7 @@ as missing and becomes a request; both go once the tables can be joined.
 | D18 | Tables a check uses together share one card in its row. | It answers "which data do I need for this test". |
 | D19 | Data analytics only: what the data can test, and what it could test with more data. No work by hand, no document requests, in the prompt, the model or on screen. Tests no records can answer are only named below the map. Work by hand in earlier files is left out when they are read. | It blurred the two questions this step answers; planning manual work belongs elsewhere. |
 | D20 | A link without any equal value is refused, also for the auditor. | A wrong pick made a check look possible. |
-| D21 | The four sample tables (suppliers, bank-detail changes, orders with receipts, invoices with payments) are made for Data Analytics and link by `supplier_id` and `purchase_order`. They hold raw records with a few hidden exceptions, never the result of a check. Only credit notes and refunds are missing. | A demo shows mostly possible checks and one real gap. The Data Quality samples were made for other tests and left most of the plan uncovered. |
+| D21 | The four sample tables (suppliers, bank-detail changes, orders with receipts, invoices with payments) are made for Data Analytics and link by `supplier_id` and `purchase_order`. They hold raw records with a few hidden exceptions, never the result of a check. Only credit notes and refunds are missing. A second set of six tables covers employee expenses; there the employee records are missing: reporting lines, employment dates and registered bank accounts. They are added like any other file: a table belongs to one audit, so no button offers the tables of another. | A demo shows mostly possible checks and one real gap. The Data Quality samples were made for other tests and left most of the plan uncovered. |
 | D22 | In demo mode a check may be optional: it is proposed only when the data allows it. | A check nobody asked for should not appear as a gap. |
 | D23 | Remove takes one click and can be undone until the next change. What only served the removed check goes with it. | Clearing out unwanted checks must be quick; orphaned requests would ask for data nobody needs. |
 | D24 | A check is possible now when it can run on the columns there and find real exceptions. Nice-to-have details (tolerances, authorization lists, a second log, line numbers) are not missing. A partial check without a missing field counts as possible. The map lists covered tests first. | Asking for perfect evidence turned nearly every test into a gap, although the data was usable. |
@@ -106,3 +106,32 @@ as missing and becomes a request; both go once the tables can be joined.
 | D27 | Checks that fit no test are kept apart in `extras` and shown under the map; the auditor can add one to a test. Tables that serve no check are shown with the reason (`table_notes`). | They were dropped silently, so the auditor could not see what else the data allows or why a table was ignored. Forcing them onto a test would falsify coverage. |
 | D28 | One audit test covers one subject, with a design step and an operation step (test type "Design and Operation"). Data Analytics judges the operation step only. | The Test Generator wrote a design test and a detailed test per risk. They looked like duplicates, and half of the plan could never be answered with data. |
 | D29 | Suggested changes show one entry per check, with the data it needs. What must be shown and wording changes sit under Details and follow the decision on the check. | Four entries for one idea made the auditor read the bookkeeping. |
+
+## 5. Analysis Execution
+
+1. **Prepare.** For one handed-off check the AI writes up to 12 SQL steps with a title and a summary in
+   plain words. Code tries them on empty tables and gives problems back to the AI (three attempts).
+2. **Approve.** The approval holds the hash of the whole workflow: tables, SQL, words, assumptions. The
+   hash is calculated again before every run.
+3. **Run.** The files are read into a temporary SQLite database, each step runs over all records and its
+   rows are kept for the next one. The result goes to its own file with a table ID and a record ID per row.
+4. **Change.** Ask AI returns a complete new workflow as a proposal; code works out what changed.
+5. **Accept.** One run of the current steps is the official result. New steps withdraw the approval and the
+   acceptance; old runs and their results stay.
+
+Storage: `<project>/data_analytics/analyses/<check>.json` and `<check>/<run>.db`.
+
+Not built yet: editing steps by hand, running up to one step, preparing several checks at once.
+
+| # | Decision | Why |
+|---|---|---|
+| E1 | The AI writes SQL for SQLite, not Python. | SQLite asks our code before every action, so a query can be limited to reading; Python cannot be locked in reliably. It needs no installation. |
+| E2 | A step may only read the tables it was approved with. This is checked with SQLite's authorizer and with the query plan. | The authorizer does not report every table of a join. |
+| E3 | The map is drawn from what the queries read, never from what the AI says. | The picture cannot differ from the calculation. |
+| E4 | Time, rows and memory are limited, and the result must be repeatable: no random values, no current date. | A wrong join must not block the computer, and an auditor must get the same result again. |
+| E5 | Numbers and dates get one form when a file is read; identifiers, join keys and values with leading zeros stay text. Unreadable values count as blank and are reported. | Otherwise SQL compares them wrongly without a warning. |
+| E6 | What SQLite lacks (similar texts, clean identifiers, median) are our own tested functions. | Flexible without letting the AI write other code. |
+| E7 | The AI sees column profiles, and for a change also the first 10 rows of the result. | Enough to refine a result; the full data stays on the computer. |
+| E8 | A period without fixed dates counts back from the latest date in the records. | Checks prepared on different days would otherwise cover different periods. |
+| E9 | A step that compares a cleaned value with a text it can never be (`clean_id(x) = 'eur'`) is sent back to the AI. | It gives no error, only a wrong result. |
+| E10 | Columns that a step cleans to join tables get an index first. | Without it every row is compared with every other: 6,000 approvals took over two minutes, now under a second. |

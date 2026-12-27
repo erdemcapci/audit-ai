@@ -61,6 +61,16 @@ def archived(project_id: str, assessment_id: str) -> Assessment | None:
     return _read(raw) if raw else None
 
 
+def runs(project_id: str, current: Assessment) -> list[tuple[str, str, int]]:
+    """Id, date and number of tables of every run that is kept, oldest first."""
+    found = {current.id: (current.id, current.created_at, len(current.table_ids))}
+    for path in (_root(project_id) / "archive").glob("as_*.json"):
+        raw = project_store.file_store.read_json(path, None)
+        if raw and raw["id"] not in found:
+            found[raw["id"]] = (raw["id"], raw["created_at"], len(raw["table_ids"]))
+    return sorted(found.values(), key=lambda r: r[1])
+
+
 def handoffs(project_id: str) -> list[Handoff]:
     return [Handoff.model_validate(h) for h in project_store.file_store.read_json(_root(project_id) / "handoffs.json", [])]
 

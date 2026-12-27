@@ -414,22 +414,35 @@ You can update:
 
 ### 9. Data Analytics: Coverage Assessment
 
-Open **Data Analytics** in the sidebar. Coverage Assessment shows what data analytics can test with your data, what it could test if you had more data, and what to ask for. It covers data analytics only, not work done by hand. Analysis Execution and Sampling are not built yet.
+Open **Data Analytics** in the sidebar. Coverage Assessment shows what data analytics can test with your data, what it could test if you had more data, and what to ask for. It covers data analytics only, not work done by hand. Sampling is not built yet.
 
-1. Choose the tables. Files tested in Data Quality are listed already; **+ Add CSV file** adds more. Running data quality tests first is optional.
+1. Choose the tables. Files tested in Data Quality are listed already; **+ Add CSV file** adds more. Each audit has its own tables; **Remove** takes one out of this audit only. Running data quality tests first is optional.
 2. Choose all tests of the audit plan, or one test, and add business context if useful (for example approval limits).
 3. Click **Assess coverage**. The AI sees column names, types and up to three common values per column, never the rows. In demo mode fixed rules are used instead.
-   Tables that belong together are combined automatically, so several tables can cover a test that none covers alone. To try it out, **Use sample tables** selects four example files of one purchasing process that fit together: suppliers with their onboarding, bank-detail changes, orders with receipts, and invoices with approvals and payments. They hold raw records with a few hidden exceptions, and leave one gap on purpose: there are no credit notes or refunds, so nobody can see yet whether duplicate payments came back.
+   Tables that belong together are combined automatically, so several tables can cover a test that none covers alone. To try it out, add sample files from the folder `frontend/public/sample-data` with **+ Add CSV file**. For a purchasing audit, four files fit together: suppliers with their onboarding, bank-detail changes, orders with receipts, and invoices with approvals and payments. They hold raw records with a few hidden exceptions, and leave one gap on purpose: there are no credit notes or refunds, so nobody can see yet whether duplicate payments came back. For an employee expense audit there are six: the expense policy, claims, exchange rates, approvals, who may approve up to which amount, and payments. Employee records are missing, so nobody can see yet who reports to whom, who had already left, and whether the money went to the right account.
 4. Read the map row by row; tests your data covers come first. Each row is one audit test: the test, the data it uses, the checks, and what is still needed. "Needs data" means the check would work if you had the data. "Possible now" means your data is enough; it does not mean the work is done. A check with the same number (for example A3) is the same check in another test. Tests data analytics cannot answer, such as a policy review, are only named in a list below the map. If one belongs on the map, click it there and use **Ask AI**.
 5. Click a card to see what it does and what you get. Use the buttons above the map to show only covered, partly covered or other tests.
 6. To change something, click a test and use **Ask AI**. You accept or reject each suggestion. To edit or remove a check or a request yourself, click its card: **Edit** and **Remove** are at the top. Removing a check also removes requests that only served it. **Undo** brings everything back until you make another change.
 7. Approve tests one by one, or with **Approve all**.
 8. **What to ask for**, under the map, lists the data and answers you still need. Open requests are ticked already. **Draft email** makes one text to copy or download; nothing is sent. Mark requests as received or not needed.
    **More checks your data allows** lists useful checks that no audit test asks for. Choose a test in **Add to a test** to use one. If a selected table serves no check, the top of the page says so, with the reason under **Why?**.
-9. When new data arrives, or to get a new opinion, use **Run again**. The AI starts from zero, so checks can differ from the last time. Approved tests stay exactly as they are, so approve what you want to keep. If you prefer the earlier result, use **Go back to previous**; you can switch back again. "New data" on an approved test means tables were added after you approved it: click the test and use **Undo approval** to include it in the next run.
-10. **Ready to run** lists the approved checks. **Proceed to Analysis** saves them for the next step.
+9. When new data arrives, or to get a new opinion, use **Run again**. The AI starts from zero, so checks can differ from the last time. Approved tests stay exactly as they are, so approve what you want to keep. Every run is kept: choose one under **Run version**. "New data" on an approved test means tables were added after you approved it: click the test and use **Undo approval** to include it in the next run.
+10. **Ready to run** lists the approved checks. **Proceed to Analysis** sends them to Analysis Execution.
 
 **Advanced**, at the bottom, shows how your tables fit together. You rarely need it.
+
+#### Analysis Execution
+
+The second tab of **Data Analytics** runs the checks you sent and shows what they find.
+
+1. Open a check and click **Prepare the steps**. The AI writes a few steps from your tables to the result. It sees column names, types and up to three common values per column, not the rows. Nothing runs yet.
+2. Read the explanation and click a step to see what it does. Points under **Please confirm before you approve** are choices the AI made that would change the result. Files are lettered (A, B) and steps are numbered (1, 2). Each step shows which of them it uses and the name of the table it creates, and the SQL carries the same labels.
+3. Click **Approve & run**, or **Approve only** to run it later. Your approval counts for exactly these steps; any change needs a new one.
+4. The result says how many possible exceptions were found in how many records. They are possible: you decide what they mean. The map shows how many rows each step kept. A note appears when values in a file could not be read as a number or date.
+5. To change something, describe it under **Change something?**. For this the AI also gets the first 10 rows of the result. You see the suggested change and accept or reject it.
+6. **Download CSV** saves the whole result with an ID for every record. **Accept result** marks it as the result of this check. **History** keeps every earlier run.
+
+The steps run on your computer. They can only read the tables of the check: they cannot change your files, open other files or use the internet. A step stops after two minutes or two million rows. In demo mode no AI is available, so every check only lists records with blank fields.
 
 ### 10. Findings
 

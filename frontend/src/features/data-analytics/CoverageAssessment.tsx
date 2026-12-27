@@ -4,9 +4,10 @@ import { Changes } from "./Changes";
 import { CoverageGraph } from "./CoverageGraph";
 import { Details, type Act } from "./Details";
 import { Extras } from "./Extras";
-import { STATE, headline, isOpenRequest, parseSelection, readyAnalytics, removedText, type Filter } from "./model";
+import { STATE, headline, isOpenRequest, parseSelection, readyAnalytics, removedText, versionLabel, type Filter } from "./model";
 import { ReadyForAnalysis } from "./ReadyForAnalysis";
 import { Requests } from "./Requests";
+import { useSessionState } from "./session";
 import { Setup } from "./Setup";
 import { TableLinks } from "./TableLinks";
 import type { Assessment, TestState } from "./types";
@@ -14,16 +15,7 @@ import type { Assessment, TestState } from "./types";
 type View = "map" | "ready";
 const STATES: TestState[] = ["covered", "partly", "no_data", "not_assessed"];
 
-/** Keeps a small piece of view state for the session, per project. */
-function useSessionState<T>(key: string, initial: T): [T, (value: T) => void] {
-  const [value, setValue] = useState<T>(() => {
-    const saved = sessionStorage.getItem(key);
-    return saved ? (JSON.parse(saved) as T) : initial;
-  });
-  return [value, (next: T) => { setValue(next); sessionStorage.setItem(key, JSON.stringify(next)); }];
-}
-
-export function CoverageAssessment({ projectId, canWrite, aiMessage }: { projectId: string; canWrite: boolean; aiMessage: string }) {
+export function CoverageAssessment({ projectId, canWrite, aiMessage, onExecution }: { projectId: string; canWrite: boolean; aiMessage: string; onExecution: () => void }) {
   const [assessment, setAssessment] = useState<Assessment | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -70,6 +62,7 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   const a = assessment;
   const v = a.version;
   const pending = a.pending.length > 0;
+  const earlier = a.runs.length > 0 && a.runs[0].id !== a.id;
   const count = (state: TestState) => a.coverage.filter((c) => c.state === state).length;
   const outside = a.tests.filter((t) => a.coverage.some((c) => c.test_id === t.id && c.state === "not_analytics"));
   const show: Filter = STATES.some((s) => s === filter && count(s)) ? filter : "all"; // the last test of a group may have moved on
@@ -79,6 +72,7 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
   const unused = a.tables.filter((t) => t.id in a.unused);
   const wide = a.demo ? [] : a.tables.filter((t) => a.columns_left_out[t.id]);
   const warnings = [
+    earlier ? "This is an earlier version." : "",
     a.stale_ids.length ? "The audit plan changed after this assessment." : "",
     a.unlinked_ids.length || a.affected_ids.length ? "Some checks no longer fit the selected data. They are marked with ⚠." : "",
     a.missing_table_ids.length ? "A selected file is no longer stored." : ""
@@ -95,7 +89,7 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
     ask: (testId, request) => run("Asking the AI…", () => dataAnalyticsApi.ask(projectId, v, testId, request))
   };
   const runAgain = () => { setError(""); setMode("run"); };
-  const goBack = () => void run("Going back…", () => dataAnalyticsApi.goBack(projectId, v)).then((ok) => { if (ok) { setFilter("all"); setSelected(null); } });
+  const openRun = (id: string) => void run("Opening…", () => dataAnalyticsApi.openRun(projectId, v, id)).then((ok) => { if (ok) { setFilter("all"); setSelected(null); } });
   const showRequests = () => { setView("map"); window.setTimeout(() => list.current?.scrollIntoView({ block: "start" })); };
   const open = parseSelection(selected);
 
@@ -114,7 +108,13 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
         </div>
         {canWrite ? (
           <div className="da-actions">
-            {a.previous_id ? <button className="da-link" disabled={Boolean(busy)} title="The two results change places, so you can switch back." onClick={goBack}>Go back to previous</button> : null}
+            {a.runs.length > 1 ? (
+              <label className="da-version">Run version
+                <select value={a.id} disabled={Boolean(busy)} onChange={(e) => openRun(e.target.value)}>
+                  {a.runs.map((r) => <option key={r.id} value={r.id}>{versionLabel(r, r.id === a.runs[0].id)}</option>)}
+                </select>
+              </label>
+            ) : null}
             <button className="da-btn" disabled={Boolean(busy) || pending} onClick={runAgain}>Run again</button>
             {toApprove.length ? (
               <button className="da-btn da-btn-primary" disabled={Boolean(busy) || pending}
@@ -126,7 +126,7 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
         ) : null}
       </div>
 
-      {warnings.length && !pending ? <div className="da-banner da-banner-warn">{warnings.join(" ")} {canWrite ? <button className="da-link" onClick={runAgain}>Run again</button> : null}</div> : null}
+      {warnings.length && !pending ? <div className="da-banner da-banner-warn">{warnings.join(" ")} {canWrite && !earlier ? <button className="da-link" onClick={runAgain}>Run again</button> : null}</div> : null}
       {error ? <div className="error-banner">{error}{error.includes("changed") ? <> <button className="da-link" onClick={() => { setError(""); void load(); }}>Reload</button></> : null}</div> : null}
       {busy ? <div className="da-busy">{busy}</div> : null}
 
@@ -154,7 +154,8 @@ export function CoverageAssessment({ projectId, canWrite, aiMessage }: { project
       <div className="da-main" ref={main}>
         {view !== "ready" ? <CoverageGraph assessment={a} filter={show} search={search} selected={selected} onSelect={setSelected} /> : null}
         {view === "ready" ? <ReadyForAnalysis key={v} assessment={a} canWrite={canWrite} busy={Boolean(busy)} onSelect={(id) => setSelected(`/${id}`)}
-          onSend={(ids) => void run("Saving…", () => dataAnalyticsApi.handoff(projectId, v, ids))} /> : null}
+          onExecution={onExecution}
+          onSend={(ids) => void run("Saving…", () => dataAnalyticsApi.handoff(projectId, v, ids)).then((ok) => { if (ok) onExecution(); })} /> : null}
         {selected ? <Details key={selected} assessment={a} selection={open} canWrite={canWrite} aiMessage={aiMessage} busy={Boolean(busy)} act={act} onSelect={setSelected} /> : null}
         {removed && canWrite ? (
           <div className="da-undo" role="status">{removed} <button onClick={() => void run("Undoing…", () => dataAnalyticsApi.undoRemoval(projectId, v))}>Undo</button></div>

@@ -5,6 +5,7 @@ import asyncio
 import gzip
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import settings
 from app.features.data_analytics import inputs, links, store, tables
 from app.features.data_analytics.models import (
-    AskAi, AssessCreate, ChangeDecision, ColumnRef, HandoffCreate, ItemContent, ItemCreate, ItemUpdate, LinkInput, LinksUpdate, StatusUpdate,
+    AskAi, AssessCreate, ChangeDecision, ColumnRef, Handoff, HandoffCreate, ItemContent, ItemCreate, ItemUpdate, LinkInput, LinksUpdate, StatusUpdate,
     TableLink,
 )
 from app.features.data_analytics.service import Conflict, data_analytics_service as service
@@ -364,6 +365,13 @@ class DataAnalyticsTests(unittest.TestCase):
         self.assertEqual({(link.left.column, link.right.column) for link in view.table_links}, {("supplier_id",) * 2, ("purchase_order",) * 2})
         self.assertEqual(self.coverage(view)["t_dup"], "covered")
 
+    @unittest.skipUnless(SAMPLE_DIR.exists(), "needs the frontend sample files")
+    def test_the_expense_sample_set_links_up(self) -> None:
+        names = ("expense_policy", "expense_claims", "exchange_rates", "expense_approvals", "approval_authority", "expense_payments")
+        ids = [tables.upload(self.project, gzip.compress((SAMPLE_DIR / f"{name}.csv").read_bytes()), f"{name}.csv", restricted=True).id for name in names]
+        view = run(service.assess(self.project, AssessCreate(table_ids=ids), "local"))
+        self.assertEqual({t for link in view.table_links for t in (link.left.table, link.right.table)}, set(ids))
+
     def test_a_check_that_misses_nothing_is_possible_now(self) -> None:
         view = self.ai_assessment({"tests": [{"test": "T1", "relevance": "analytics"}], "analytics": [
             {"ref": "A1", "title": "Duplicates", "tests": ["T1"], "status": "partial", "columns": [{"table": "D1", "column": "amount"}]}]})
@@ -475,16 +483,25 @@ class DataAnalyticsTests(unittest.TestCase):
         self.assertEqual([i.kind for i in view.items], ["scope"])
         self.assertEqual((view.previous_id, view.pending), (first.id, []))
         self.assertGreater(view.version, first.version)
-        back = service.go_back(self.project, view.version)
+        back = service.open_run(self.project, first.id, view.version)
         self.assertEqual((back.id, back.items), (first.id, first.items))
+        self.assertEqual([[(r.number, r.id) for r in x.runs] for x in (view, back)], [[(2, view.id), (1, first.id)]] * 2)
         self.assertGreater(back.version, view.version)  # an old tab cannot write to it
-        forward = service.go_back(self.project, back.version)
+        forward = service.open_run(self.project, view.id, back.version)
         self.assertEqual((forward.id, forward.items), (view.id, view.items))
 
-    def test_the_first_run_has_nothing_to_go_back_to(self) -> None:
+    def test_every_run_stays_available(self) -> None:
         view = self.assess()
-        with self.assertRaises(FileNotFoundError):
-            service.go_back(self.project, view.version)
+        self.assertEqual([r.number for r in view.runs], [1])
+        for unknown in ("as_0000000000", "../assessment"):
+            self.assertRaises(FileNotFoundError, service.open_run, self.project, unknown, view.version)
+        first = view.id
+        for _ in range(2):
+            view = run(service.assess(self.project, AssessCreate(table_ids=[self.invoices.id], version=view.version), "local"))
+        old = service.open_run(self.project, first, view.version)
+        self.assertEqual((old.id, [r.number for r in old.runs], old.runs[0].id), (first, [3, 2, 1], view.id))
+        newest = run(service.assess(self.project, AssessCreate(table_ids=[self.invoices.id], version=old.version), "local"))
+        self.assertEqual(([r.number for r in newest.runs], newest.runs[0].id), ([4, 3, 2, 1], newest.id))
 
     def test_approved_tests_stay_as_they_are_when_new_data_is_added(self) -> None:
         view = self.assess()
@@ -665,6 +682,33 @@ class DataAnalyticsTests(unittest.TestCase):
         project.locked = True
         project_store.save_project(project)
         self.assertEqual(client.post(f"{base}/assessment/approve", json={"version": 1, "test_ids": ["t_dup"]}).status_code, 423)
+
+    def test_a_removed_table_leaves_only_this_project(self) -> None:
+        other = project_store.create_project(AuditCreate(title="Other audit", description="Test")).id
+        body = gzip.compress(b"a,b\n1,2\n")
+        mine, theirs = (tables.upload(p, body, "x.csv", restricted=False).id for p in (self.project, other))
+        with patch("app.features.data_analytics.store.handoffs", return_value=[Handoff(analytic_id="a", revision=1, assessment_id="s", title="", intent="", created_at="", tables=[{"id": mine, "name": "x.csv"}])]):
+            self.assertRaises(ValueError, tables.remove, self.project, mine)
+        from app.main import app
+        client = TestClient(app)
+        left = client.delete(f"/api/projects/{self.project}/data-analytics/tables/{mine}")
+        self.assertEqual((left.status_code, mine in {t["id"] for t in left.json()}), (200, False))
+        self.assertFalse(tables.is_stored(self.project, mine))
+        self.assertIn(mine, tables.get_tables(self.project, [mine]))  # earlier results still know its columns
+        self.assertRaises(FileNotFoundError, tables.register, self.project, [mine])
+        self.assertTrue(tables.is_stored(other, theirs) and theirs in {t.id for t in tables.library(other)})
+        self.assertEqual(client.delete(f"/api/projects/{self.project}/data-analytics/tables/{mine}").status_code, 404)
+        tables.upload(self.project, body, "x.csv", restricted=False)
+        self.assertIn(mine, {t.id for t in tables.library(self.project)})
+
+    def test_no_prompt_names_a_topic(self) -> None:
+        """The AI gets the audit and its data, never hints about one kind of audit. Examples count as hints too."""
+        topic = re.compile(r"\b(vendor|supplier|invoice|purchas\w*|procure\w*|payment|expense|reimburs\w*|payroll|bank|employee|goods|receipt|three.way|onboarding|inventory|customer)s?\b", re.IGNORECASE)
+        root = Path(__file__).resolve().parents[1] / "app"
+        files = [*root.glob("features/**/prompts.py"), *root.glob("features/**/definitions.py"), root / "agents" / "prompt_defaults.py"]
+        self.assertGreater(len(files), 5)
+        for path in files:
+            self.assertEqual([m[0] for m in topic.finditer(path.read_text())], [], path.relative_to(root))
 
     def test_feature_boundaries(self) -> None:
         root = Path(__file__).resolve().parents[1] / "app"

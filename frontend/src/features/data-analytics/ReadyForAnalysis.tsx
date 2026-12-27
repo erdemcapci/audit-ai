@@ -4,12 +4,13 @@ import { numbers, readyAnalytics, testNumbers } from "./model";
 import type { Assessment } from "./types";
 
 /** Approved checks to send to Analysis Execution as definitions (no code). Everything new is ticked already. */
-export function ReadyForAnalysis({ assessment, canWrite, busy, onSend, onSelect }: {
+export function ReadyForAnalysis({ assessment, canWrite, busy, onSend, onSelect, onExecution }: {
   assessment: Assessment;
   canWrite: boolean;
   busy: boolean;
   onSend: (ids: string[]) => void;
   onSelect: (itemId: string) => void;
+  onExecution: () => void;
 }) {
   const ready = readyAnalytics(assessment);
   const sent = (id: string, revision: number) => assessment.handed_off[id] === revision;
@@ -38,7 +39,7 @@ export function ReadyForAnalysis({ assessment, canWrite, busy, onSend, onSelect 
           </tbody>
         </table>
       ) : <p className="muted">Nothing yet. Approve a test on the map; its “Possible now” checks then appear here.</p>}
-      {Object.keys(assessment.handed_off).length ? <p className="muted da-hint">Sent checks wait for Analysis Execution, which is not built yet.</p> : null}
+      {Object.keys(assessment.handed_off).length ? <p className="da-hint"><button className="da-link" onClick={onExecution}>Open Analysis Execution</button></p> : null}
     </section>
   );
 }

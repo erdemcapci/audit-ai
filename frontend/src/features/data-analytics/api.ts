@@ -12,13 +12,14 @@ async function gzip(file: File): Promise<Blob> {
 
 export const dataAnalyticsApi = {
   listTables: (projectId: string) => apiRequest<LibraryTable[]>(`${base(projectId)}/tables`),
+  removeTable: (projectId: string, tableId: string) => apiRequest<LibraryTable[]>(`${base(projectId)}/tables/${tableId}`, { method: "DELETE" }),
   uploadTable: async (projectId: string, file: File) =>
     apiRequest<TableVersion>(`${base(projectId)}/tables?name=${encodeURIComponent(file.name)}`, { method: "POST", body: await gzip(file), headers: { "Content-Type": "application/gzip" } }),
   tableUrl: (projectId: string, tableId: string) => `${configured}${base(projectId)}/tables/${tableId}/file`,
   get: (projectId: string) => apiRequest<Assessment | null>(`${base(projectId)}/assessment`),
   assess: (projectId: string, body: { table_ids: string[]; test_ids: string[]; context: string; version?: number }) =>
     post<Assessment>(`${base(projectId)}/assessment`, body),
-  goBack: (projectId: string, version: number) => post<Assessment>(`${base(projectId)}/assessment/previous`, { version }),
+  openRun: (projectId: string, version: number, runId: string) => post<Assessment>(`${base(projectId)}/assessment/open`, { version, run_id: runId }),
   ask: (projectId: string, version: number, testId: string, request: string) => post<Assessment>(`${base(projectId)}/assessment/ask`, { version, test_id: testId, request }),
   decide: (projectId: string, version: number, accept: string[], reject: string[]) => post<Assessment>(`${base(projectId)}/assessment/changes`, { version, accept, reject }),
   addItem: (projectId: string, version: number, kind: Kind, content: ItemContent) => post<Assessment>(`${base(projectId)}/assessment/items`, { version, kind, content }),

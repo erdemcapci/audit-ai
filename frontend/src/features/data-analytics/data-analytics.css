@@ -151,6 +151,37 @@
 .da-advanced p { margin: 0; }
 .da-links select { height: 34px; max-width: 220px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font: inherit; font-size: 0.88rem; }
 
+/* Analysis Execution */
+.da-card { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.da-card p { margin: 0; }
+.da-card textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; resize: vertical; box-sizing: border-box; }
+.da-card summary { cursor: pointer; color: #475569; font-weight: 600; }
+.da-card details[open] > * + * { margin-top: 8px; }
+.da-card a.da-btn { text-decoration: none; }
+.da-running { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.da-steps .da-node-step, .da-steps .da-node-result { cursor: pointer; }
+.da-steps .da-node-data { cursor: default; }
+.da-steps .da-node strong { flex-shrink: 0; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.da-steps .da-node-text { flex-shrink: 0; }
+.da-step { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 8px; background: #f8fafc; }
+.da-step details { min-width: 0; }
+.da-id { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px; background: #0f172a; color: #fff; font: 700 0.74rem/1.5 system-ui, sans-serif; text-align: center; }
+.da-node-top .muted { font-size: 0.72rem; }
+.da-version { display: inline-flex; align-items: center; gap: 8px; color: #475569; font-size: 0.86rem; white-space: nowrap; }
+.da-version select { height: 36px; max-width: 260px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; }
+.da-reads { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 0.86rem; }
+.da-reads > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.da-reads code { color: #64748b; font-size: 0.8rem; }
+.da-sql-table { color: #7dd3fc; }
+.da-sql-table .da-id { margin-left: 6px; background: #7dd3fc; color: #0f172a; }
+.da-sql { margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: 0.8rem; white-space: pre-wrap; }
+.da-result { display: grid; gap: 8px; min-width: 0; }
+.da-result-scroll { max-height: 420px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
+.da-result-scroll .da-table th { position: sticky; top: 0; background: #f8fafc; white-space: nowrap; }
+.da-result-scroll .da-table td { max-width: 320px; font-size: 0.84rem; }
+.da-number { text-align: right; font-variant-numeric: tabular-nums; }
+.da-group th { padding-top: 16px; color: #0f172a; font-size: 0.9rem; text-align: left; }
+
 @media (max-width: 1200px) {
   .da-details { width: min(360px, 90%); }
 }

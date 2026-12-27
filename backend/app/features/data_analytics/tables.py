@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from app.features.data_analytics import store
 from app.features.data_analytics.models import ColumnInfo, LibraryTable, TableVersion
 from app.features.data_quality.samples import SAMPLE_FILE_HASHES, SAMPLE_MAX_BYTES
 from app.features.data_quality.store import data_quality_store
@@ -52,12 +53,13 @@ def is_stored(project_id: str, table_id: str) -> bool:
 def library(project_id: str) -> list[LibraryTable]:
     """Tables added here plus the files of saved data quality runs, one entry per content."""
     entries: dict[str, LibraryTable] = {}
-    for table in _registry(project_id).values():
+    registry = _registry(project_id)
+    for table in (t for t in registry.values() if not t.removed):
         entries[table.id] = LibraryTable(id=table.id, name=table.name, rows=table.rows, column_count=len(table.columns),
                                          stored=is_stored(project_id, table.id), added_at=table.added_at)
     for run in data_quality_store.list_runs(project_id):
         source = run.source
-        if source.content_hash and source.stored and source.content_hash not in entries:
+        if source.content_hash and source.stored and source.content_hash not in entries and not (source.content_hash in registry and registry[source.content_hash].removed):
             entries[source.content_hash] = LibraryTable(id=source.content_hash, name=source.name, rows=source.rows,
                                                         column_count=len(source.headers), added_at=run.created_at)
     return sorted(entries.values(), key=lambda t: t.added_at, reverse=True)
@@ -75,7 +77,7 @@ def register(project_id: str, table_ids: list[str]) -> list[TableVersion]:
     changed = False
     for table_id in table_ids:
         check_id(table_id)
-        if table_id in registry:
+        if table_id in registry and not registry[table_id].removed:
             continue
         if table_id not in names:
             raise FileNotFoundError("This table is not in the project's library.")
@@ -95,11 +97,24 @@ def upload(project_id: str, compressed: bytes, name: str, restricted: bool) -> T
     else:
         stored = data_quality_store.store_file(project_id, compressed)
     registry = _registry(project_id)
-    if stored.content_hash not in registry:
+    if stored.content_hash not in registry or registry[stored.content_hash].removed:
         with gzip.open(data_quality_store.file_path(project_id, stored.content_hash), "rb") as handle:
             registry[stored.content_hash] = profile(handle, stored.content_hash, clean_name)
         _save_registry(project_id, registry)
     return registry[stored.content_hash]
+
+
+def remove(project_id: str, table_id: str) -> None:
+    """Takes a table out of this project. Its file goes too, unless a data quality run still shows it."""
+    if table_id not in {t.id for t in library(project_id)}:
+        raise FileNotFoundError("This table is not in the project's library.")
+    if any(table_id in {t["id"] for t in h.tables} | {r.table for k in h.links for r in (k.left, k.right)} for h in store.handoffs(project_id)):
+        raise ValueError("A check in Analysis Execution uses this table, so it cannot be removed.")
+    register(project_id, [table_id])
+    registry = _registry(project_id)
+    registry[table_id].removed = True
+    _save_registry(project_id, registry)
+    data_quality_store.remove_file_if_unused(project_id, table_id)
 
 
 def file_path(project_id: str, table_id: str) -> Path:

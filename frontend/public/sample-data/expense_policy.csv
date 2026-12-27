@@ -1,0 +1,14 @@
+expense_category,reimbursable,limit_eur,limit_per,submit_within_days,trip_dates_required,tax_reimbursed,valid_from
+Hotel,Yes,165.00,night,30,Yes,Yes,2025-01-01
+Meal,Yes,45.00,person,30,No,Yes,2025-01-01
+Client dinner,Yes,75.00,person,30,No,Yes,2025-01-01
+Train,Yes,180.00,ticket,30,Yes,Yes,2025-01-01
+Flight,Yes,650.00,ticket,30,Yes,Yes,2025-01-01
+Taxi,Yes,60.00,ride,30,No,Yes,2025-01-01
+Mileage,Yes,0.23,km,30,Yes,Yes,2025-01-01
+Parking,Yes,35.00,day,30,No,Yes,2025-01-01
+Office supplies,Yes,100.00,item,30,No,Yes,2025-01-01
+Phone and internet,Yes,50.00,month,30,No,Yes,2025-01-01
+Traffic fine,No,0.00,item,30,No,No,2025-01-01
+Personal gift,No,0.00,item,30,No,No,2025-01-01
+Hotel minibar,No,0.00,item,30,No,No,2025-01-01

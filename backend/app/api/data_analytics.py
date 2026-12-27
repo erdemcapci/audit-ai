@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from app.features.data_analytics import tables
 from app.features.data_analytics.models import (
     Approve, AssessCreate, AssessmentView, AskAi, ChangeDecision, Handoff, HandoffCreate, ItemCreate, ItemUpdate, LibraryTable,
-    LinksUpdate, StatusUpdate, TableVersion, Versioned,
+    LinksUpdate, OpenRun, StatusUpdate, TableVersion, Versioned,
 )
 from app.features.data_analytics.service import Conflict, data_analytics_service
 from app.runtime import actor_id_for_request, ensure_agent_execution_allowed, ensure_project_write_allowed, source_upload_restricted
@@ -55,6 +55,16 @@ async def upload_table(request: Request, project_id: str, name: str = Query(max_
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
+@router.delete("/tables/{table_id}", response_model=list[LibraryTable])
+def remove_table(request: Request, project_id: str, table_id: str) -> list[LibraryTable]:
+    ensure_project_write_allowed(request, project_id)
+    try:
+        tables.remove(project_id, table_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return tables.library(project_id)
+
+
 @router.get("/tables/{table_id}/file")
 def open_table(project_id: str, table_id: str) -> FileResponse:
     """The CSV itself, as stored. Only tables of this project's library can be opened."""
@@ -76,10 +86,10 @@ async def assess(request: Request, project_id: str, body: AssessCreate) -> Asses
     return await _guard_ai(lambda: service.assess(project_id, body, actor_id_for_request(request)))
 
 
-@router.post("/assessment/previous", response_model=AssessmentView)
-def go_back(request: Request, project_id: str, body: Versioned) -> AssessmentView:
+@router.post("/assessment/open", response_model=AssessmentView)
+def open_run(request: Request, project_id: str, body: OpenRun) -> AssessmentView:
     ensure_project_write_allowed(request, project_id)
-    return _guard(lambda: service.go_back(project_id, body.version))
+    return _guard(lambda: service.open_run(project_id, body.run_id, body.version))
 
 
 @router.post("/assessment/ask", response_model=AssessmentView)

@@ -92,6 +92,7 @@ export type Assessment = {
   stale_ids: string[];
   new_data_ids: string[];
   previous_id: string;
+  runs: { id: string; number: number; created_at: string; tables: number }[]; // newest first
   affected_ids: string[];
   table_links: TableLink[];
   item_links: Record<string, TableLink[]>;
