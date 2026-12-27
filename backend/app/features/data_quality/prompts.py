@@ -18,14 +18,14 @@ SYSTEM_PROMPT = (
 
 RESPONSE_SHAPE = {
     "summary": "Two or three sentences on what the file is and what matters most when testing it.",
-    "columns": [{"column": "BUDAT", "role": "posting_date", "meaning": "Posting date"}],
-    "switch_off": [{"test_id": "uniqueness.key:batch_number", "reason": "Batch numbers repeat across materials, so duplicates are expected."}],
-    "switch_on": [{"test_id": "rule:doc_date ≤ post_date", "reason": "Documents are always dated before they are posted."}],
+    "columns": [{"column": "exact column name", "role": "a role from the list", "meaning": "What the column holds"}],
+    "switch_off": [{"test_id": "exact test_id", "reason": "Why the result would be meaningless for this data."}],
+    "switch_on": [{"test_id": "exact test_id", "reason": "Why it should always hold."}],
     "new_rules": [
-        {"rule": {"kind": "conditional", "if": {"column": "close_date", "op": "not_empty"}, "then": {"column": "status", "op": "in", "values": ["Closed"]}}, "reason": "A record with a close date should be closed.",
-         "catches": "Records with a close date whose status is still open; no test in the plan compares these two columns."}
+        {"rule": {"kind": "conditional", "if": {"column": "exact column name", "op": "not_empty"}, "then": {"column": "another column name", "op": "in", "values": ["text"]}}, "reason": "Why this should be true of any record.",
+         "catches": "Which records it flags that no test in the plan flags."}
     ],
-    "not_testable": [{"idea": "Same vendor and amount within three days", "reason": "Needs a time-window comparison; consider it in fieldwork."}],
+    "not_testable": [{"idea": "The check, naming its columns", "reason": "Why these rules cannot express it."}],
 }
 
 RULE_SCHEMA = """Rules use exactly these shapes (column names must match the file exactly):
@@ -121,7 +121,7 @@ INTERPRETATION_SHAPE = {
     "summary": "Two or three sentences: can the auditor rely on this file, and what must happen first.",
     "cards": [
         {
-            "card_id": "uniqueness.key:invoice_number",
+            "card_id": "exact card_id from the results",
             "severity": "high | medium | low",
             "severity_reason": "Why this matters for the audit (one sentence).",
             "meaning": "What the finding means in plain words.",
