@@ -2061,7 +2061,7 @@ h3 {
 .dq-search { display: flex; gap: 8px; align-items: center; }
 .dq-search input { height: 34px; min-width: 240px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
 .dq-file-table { max-height: 560px; }
-.dq-file-table td { white-space: nowrap; }
+.dq-file-table th, .dq-file-table td { white-space: nowrap; }
 .dq-pager { display: flex; align-items: center; gap: 12px; font-size: 0.85rem; }
 .dq-report { max-width: 860px; padding: 20px 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
 .dq-report h2 { margin: 0 0 12px; }
